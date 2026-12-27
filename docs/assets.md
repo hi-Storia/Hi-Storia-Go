@@ -17,20 +17,23 @@ Recommended policy:
 - document author and license of every asset, here and in the `Informazioni` page of the app;
 - import project audio on the target device through the management area.
 
-Default audio files currently included:
+## Audio and logo
 
-```text
-audio/default/tracks/00.mp3
-audio/idle/default/idle.mp3
-audio/exploration/default/m.wav
-audio/exploration/default/s.wav
-audio/background/default/santelena.mp3
-```
+Stefano Colarelli created the hi-Storia logo and the following recordings and sound effects. No separate
+licence is specified for these files.
 
-`audio/default/tracks/00.mp3` is no longer used for new projects. It stays because projects made with
-earlier versions refer to it.
+| File | Use |
+| --- | --- |
+| `audio/default/tracks/00.mp3` | Sample track retained for projects made with earlier versions |
+| `audio/idle/default/idle.mp3` | Invitation played after inactivity |
+| `audio/exploration/default/m.wav` | Introduction to exploration mode |
+| `audio/exploration/default/s.wav` | Sound played when an activator is touched in exploration mode |
+| `res/drawable/logo_hi_storia.png` | hi-Storia logo |
+| `res/drawable/ic_launcher_foreground.png` | App icon foreground |
 
-`santelena.mp3` is "Sant'Elena" by Stefano Colarelli, under
+### Background music
+
+`audio/background/default/santelena.mp3` is *Sant’Elena* by Stefano Colarelli, made with Suno and released under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): anyone can reuse it, also commercially,
 by crediting the author and publishing modified versions, and videos that use it, under the same license.
 

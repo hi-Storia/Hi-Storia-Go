@@ -41,6 +41,7 @@ fun AboutPage(back: String, onBack: () -> Unit, onOpen: (Page) -> Unit) {
             listOf(
                 Fact("Versione", rememberAppVersion()),
                 Fact("Pubblicata da", "Stefano Colarelli"),
+                Fact("Logo e audio inclusi", "Stefano Colarelli"),
                 Fact("Codice", "github.com/hi-Storia/\nHi-Storia-Go")
             )
         )

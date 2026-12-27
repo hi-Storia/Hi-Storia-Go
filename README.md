@@ -120,8 +120,14 @@ Final installations should normally replace these with project-specific audio fr
 
 See [docs/assets.md](docs/assets.md) before publishing or adding new media files.
 
+## Credits and acknowledgements
+
+**Stefano Colarelli** developed Hi-Storia Go and created the hi-Storia logo and the default audio recordings and sound effects. He made the background track *Sant’Elena* with **Suno**.
+
+We also used AI tools to develop Hi-Storia Go, including **Codex**, **Claude** and locally run models from **Qwen** and **Mistral**.
+
 ## License
 
 European Union Public Licence v1.2 (EUPL-1.2). See [LICENSE](LICENSE).
 
-Libraries, fonts and media keep their own licences: they are listed in [docs/assets.md](docs/assets.md) and, in the app, in `Informazioni`.
+See [docs/assets.md](docs/assets.md) and the app’s `Informazioni` page for credits and licence details for libraries, fonts and media.
