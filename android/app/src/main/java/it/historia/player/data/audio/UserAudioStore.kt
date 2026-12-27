@@ -4,173 +4,151 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import it.historia.player.data.preferences.ProjectPreferenceSection
+import it.historia.player.data.project.ProjectArchiveFormat
+import it.historia.player.data.project.ProjectAudioKind
 import it.historia.player.domain.model.PlaybackContext
 import java.io.File
+import java.io.IOException
+import java.text.Normalizer
 import java.util.Locale
+import java.util.UUID
 
-data class UserAudioTrack(
-    val trackKey: String,
-    val trackId: Int?,
-    val fileName: String,
+/** Un file audio nella memoria privata dell'app. */
+data class StoredAudio(
+    val name: String,
     val relativePath: String,
-    val sourceLabel: String
+    val sizeBytes: Long
 )
 
-class UserAudioStore(context: Context) {
+/** A che punto è un file scelto sul telefono. */
+sealed interface AudioImport {
+    val displayName: String
+
+    /** Copiato nella memoria dell'app: aspetta di andare al suo posto nel progetto. */
+    data class Received(override val displayName: String, val file: File) : AudioImport
+
+    /** Nel progetto. [spare]: è in più, nessun attivatore era rimasto senza audio. */
+    data class Done(val fileName: String, val spare: Boolean = false) : AudioImport {
+        override val displayName: String get() = fileName
+    }
+
+    /** Il file scelto non è un audio. */
+    data class NotAudio(override val displayName: String) : AudioImport
+
+    /** Il file non si apre, o il telefono non ha più spazio. */
+    data class Failed(override val displayName: String, val noSpace: Boolean) : AudioImport
+}
+
+/**
+ * Gli audio caricati da chi gestisce, copiati nella memoria privata dell'app:
+ *
+ * ```
+ * audio/<progetto>/<tipologia>/<lingua>/{tracks,idle,exploration,presentation}/<file>
+ * audio/<progetto>/background/<file>
+ * ```
+ */
+class UserAudioStore(
+    context: Context,
+    private val probe: (File) -> AudioInfo? = AudioProbe::read
+) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun importTrack(context: PlaybackContext, sourceUri: Uri): UserAudioTrack? {
-        val fileName = uniqueFileNameFor(context, sanitizeFileName(displayNameFor(sourceUri)))
-        val destination = fileFor(context, fileName)
-        destination.parentFile?.mkdirs()
+    /** Nella cache no: Android conterebbe come cache anche gli audio che poi vanno nel progetto. */
+    private val incomingDir = File(appContext.noBackupFilesDir, "incoming-audio")
 
-        return runCatching {
-            appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destination.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return null
-
-            UserAudioTrack(
-                trackKey = fileName,
-                trackId = fileName.trackIdOrNull(),
-                fileName = destination.name,
-                relativePath = relativePathFor(context, fileName),
-                sourceLabel = SOURCE_USER
-            )
-        }.getOrNull()
+    /** Cartella di una serie, relativa alla memoria dell'app. */
+    fun directoryFor(context: PlaybackContext, kind: ProjectAudioKind): String {
+        return if (kind == ProjectAudioKind.BACKGROUND) {
+            backgroundDirectoryFor(context.deviceId)
+        } else {
+            "audio/${context.deviceId}/${context.profile}/${context.language}/${kind.dirName}"
+        }
     }
 
-    fun importIdleTrack(context: PlaybackContext, sourceUri: Uri): UserAudioTrack? {
-        val fileName = uniqueIdleFileNameFor(context, sanitizeFileName(displayNameFor(sourceUri)))
-        val destination = fileFor(idleRelativePathFor(context, fileName))
-        destination.parentFile?.mkdirs()
-
-        return runCatching {
-            appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destination.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return null
-
-            UserAudioTrack(
-                trackKey = fileName,
-                trackId = fileName.trackIdOrNull(),
-                fileName = destination.name,
-                relativePath = idleRelativePathFor(context, fileName),
-                sourceLabel = SOURCE_USER
-            )
-        }.getOrNull()
+    fun backgroundDirectoryFor(deviceId: String): String {
+        return "audio/$deviceId/${ProjectAudioKind.BACKGROUND.dirName}"
     }
 
-    fun importExplorationTrack(context: PlaybackContext, sourceUri: Uri): UserAudioTrack? {
-        val fileName = uniqueExplorationFileNameFor(context, sanitizeFileName(displayNameFor(sourceUri)))
-        val destination = fileFor(explorationRelativePathFor(context, fileName))
-        destination.parentFile?.mkdirs()
-
-        return runCatching {
-            appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destination.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return null
-
-            UserAudioTrack(
-                trackKey = fileName,
-                trackId = fileName.trackIdOrNull(),
-                fileName = destination.name,
-                relativePath = explorationRelativePathFor(context, fileName),
-                sourceLabel = SOURCE_USER
-            )
-        }.getOrNull()
+    fun audioIn(directory: String): List<StoredAudio> {
+        return fileFor(directory)
+            .listFiles { file -> file.isFile && ProjectArchiveFormat.isValidAudioFileName(file.name) }
+            .orEmpty()
+            .map { file -> StoredAudio(file.name, "$directory/${file.name}", file.length()) }
     }
 
-    fun importPresentationTrack(context: PlaybackContext, sourceUri: Uri): UserAudioTrack? {
-        val fileName = uniquePresentationFileNameFor(context, sanitizeFileName(displayNameFor(sourceUri)))
-        val destination = fileFor(presentationRelativePathFor(context, fileName))
-        destination.parentFile?.mkdirs()
-
-        return runCatching {
-            appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destination.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return null
-
-            UserAudioTrack(
-                trackKey = fileName,
-                trackId = fileName.trackIdOrNull(),
-                fileName = destination.name,
-                relativePath = presentationRelativePathFor(context, fileName),
-                sourceLabel = SOURCE_USER
-            )
-        }.getOrNull()
+    /**
+     * Copia nella memoria dell'app i file scelti, che possono arrivare anche da internet: ci vuole
+     * del tempo, e un'interruzione non lascia audio a metà nel progetto. Per metterli al loro posto
+     * c'è [place].
+     */
+    fun receive(sources: List<Uri>): List<AudioImport> {
+        clearReceived()
+        incomingDir.mkdirs()
+        return sources.map(::receive)
     }
 
-    fun importBackgroundTrack(deviceId: String, sourceUri: Uri): UserAudioTrack? {
-        val fileName = uniqueBackgroundFileNameFor(deviceId, sanitizeFileName(displayNameFor(sourceUri)))
-        val destination = fileFor(backgroundRelativePathFor(deviceId, fileName))
-        destination.parentFile?.mkdirs()
-
-        return runCatching {
-            appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destination.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return null
-
-            UserAudioTrack(
-                trackKey = fileName,
-                trackId = fileName.trackIdOrNull(),
-                fileName = destination.name,
-                relativePath = backgroundRelativePathFor(deviceId, fileName),
-                sourceLabel = SOURCE_USER
-            )
-        }.getOrNull()
-    }
-
-    fun idleRelativePathFor(context: PlaybackContext, fileName: String): String {
-        return "audio/${context.deviceId}/${context.profile}/${context.language}/idle/$fileName"
-    }
-
-    fun explorationRelativePathFor(context: PlaybackContext, fileName: String): String {
-        return "audio/${context.deviceId}/${context.profile}/${context.language}/exploration/$fileName"
-    }
-
-    fun presentationRelativePathFor(context: PlaybackContext, fileName: String): String {
-        return "audio/${context.deviceId}/${context.profile}/${context.language}/presentation/$fileName"
-    }
-
-    fun backgroundRelativePathFor(deviceId: String, fileName: String): String {
-        return "audio/$deviceId/background/$fileName"
-    }
-
-    fun listTracks(context: PlaybackContext): List<UserAudioTrack> {
-        return (listUserTracks(context) + listAssetTracks(context))
-            .distinctBy { "${it.sourceLabel}:${it.trackKey}" }
-            .sortedWith(
-                compareBy<UserAudioTrack> { it.trackId ?: Int.MAX_VALUE }
-                    .thenBy { it.fileName.lowercase(Locale.ROOT) }
-                    .thenBy { it.sourceLabel }
-            )
-    }
-
-    fun deleteTrack(context: PlaybackContext, trackKey: String): Boolean {
-        val file = fileFor(context, trackKey)
-        return runCatching {
-            if (file.parentFile?.canonicalFile != tracksDirFor(context).canonicalFile) {
-                return false
+    private fun receive(source: Uri): AudioImport {
+        val displayName = displayNameFor(source)
+        val copy = File(incomingDir, "${UUID.randomUUID()}$PARTIAL_SUFFIX")
+        val result = try {
+            val input = appContext.contentResolver.openInputStream(source)
+                ?: return AudioImport.Failed(displayName, noSpace = false)
+            input.use { from -> copy.outputStream().use { to -> from.copyTo(to) } }
+            val knownExtension = extensionOf(displayName) in ProjectArchiveFormat.SUPPORTED_AUDIO_EXTENSIONS
+            if (knownExtension || probe(copy) != null) {
+                AudioImport.Received(displayName, copy)
+            } else {
+                AudioImport.NotAudio(displayName)
             }
-            file.isFile && file.delete()
-        }.getOrDefault(false)
+        } catch (_: IOException) {
+            AudioImport.Failed(displayName, noSpace = incomingDir.usableSpace < LOW_SPACE_BYTES)
+        } catch (_: RuntimeException) {
+            // Manca il permesso, o l'app da cui arriva il file ha sbagliato qualcosa.
+            AudioImport.Failed(displayName, noSpace = false)
+        }
+        if (result !is AudioImport.Received) copy.delete()
+        return result
     }
 
-    fun deleteUnusedTracks(context: PlaybackContext, usedTrackKeys: Set<String>): Int {
-        return listUserTracks(context)
-            .filterNot { track -> usedTrackKeys.contains(track.trackKey) }
-            .count { track -> deleteTrack(context, track.trackKey) }
+    /** Butta le copie rimaste senza un posto, per esempio da un'importazione interrotta. */
+    fun clearReceived() {
+        incomingDir.deleteRecursively()
     }
+
+    /** Sposta in [directory] un file appena arrivato: è un attimo, anche se è grande. */
+    fun place(directory: String, arrived: AudioImport): AudioImport {
+        if (arrived !is AudioImport.Received) return arrived
+        val folder = fileFor(directory).apply { mkdirs() }
+        val fileName = uniqueName(directory, sanitizeFileName(arrived.displayName))
+        val placed = arrived.file.renameTo(File(folder, fileName))
+        return if (placed) AudioImport.Done(fileName) else AudioImport.Failed(arrived.displayName, noSpace = false)
+    }
+
+    /** Copia in [directory] un audio già caricato altrove; se c'è già lo stesso file usa quello. */
+    fun copyInto(directory: String, relativePath: String): String? {
+        val source = fileFor(relativePath)
+        if (!source.isFile) return null
+        val folder = fileFor(directory).apply { mkdirs() }
+        val same = File(folder, source.name)
+        if (same.isFile && same.length() == source.length()) return same.name
+        val partial = File(folder, "copy$PARTIAL_SUFFIX")
+        return try {
+            source.copyTo(partial, overwrite = true)
+            uniqueName(directory, source.name).takeIf { partial.renameTo(File(folder, it)) }
+        } catch (_: IOException) {
+            null
+        } finally {
+            partial.delete()
+        }
+    }
+
+    fun delete(relativePath: String): Boolean {
+        val file = fileFor(relativePath)
+        return file.isFile && file.delete()
+    }
+
+    fun durationMs(relativePath: String): Long? = probe(fileFor(relativePath))?.durationMs
 
     fun hideAssetTrack(context: PlaybackContext, trackKey: String) {
         val key = hiddenAssetsKeyFor(context)
@@ -206,47 +184,6 @@ class UserAudioStore(context: Context) {
         return File(appContext.filesDir, "audio/$deviceId")
     }
 
-    private fun listUserTracks(context: PlaybackContext): List<UserAudioTrack> {
-        val tracksDir = tracksDirFor(context)
-        return tracksDir
-            .listFiles { file ->
-                file.isFile && file.extension.lowercase(Locale.ROOT) in SUPPORTED_AUDIO_EXTENSIONS
-            }
-            .orEmpty()
-            .mapNotNull { file ->
-                UserAudioTrack(
-                    trackKey = file.name,
-                    trackId = file.name.trackIdOrNull(),
-                    fileName = file.name,
-                    relativePath = relativePathFor(context, file.name),
-                    sourceLabel = SOURCE_USER
-                )
-            }
-    }
-
-    private fun listAssetTracks(context: PlaybackContext): List<UserAudioTrack> {
-        val assetDirs = listOf("audio/default/tracks", tracksRelativeDirFor(context)).distinct()
-        val hiddenAssets = prefs.getStringSet(hiddenAssetsKeyFor(context), null).orEmpty()
-        return assetDirs.flatMap { assetDir ->
-            appContext.assets.list(assetDir)
-                .orEmpty()
-                .filter { fileName ->
-                    fileName.substringAfterLast(".", "").lowercase(Locale.ROOT) in SUPPORTED_AUDIO_EXTENSIONS
-                }
-                .filterNot { fileName -> hiddenAssets.contains(fileName) }
-                .mapNotNull { fileName ->
-                    val trackId = fileName.substringBeforeLast(".").toIntOrNull()
-                    UserAudioTrack(
-                        trackKey = fileName,
-                        trackId = trackId,
-                        fileName = fileName,
-                        relativePath = "$assetDir/$fileName",
-                        sourceLabel = SOURCE_ASSET
-                    )
-                }
-        }.distinctBy { it.trackKey }
-    }
-
     fun fileFor(relativePath: String): File {
         return File(appContext.filesDir, relativePath)
     }
@@ -262,143 +199,57 @@ class UserAudioStore(context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun displayNameFor(uri: Uri): String {
+    /** Il nome che il file ha sul telefono, com'è scritto nella raccolta da cui è stato scelto. */
+    fun displayNameFor(uri: Uri): String {
         val fromCursor = runCatching {
             appContext.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
             }
         }.getOrNull()
-        return fromCursor?.takeIf { it.isNotBlank() } ?: "audio.mp3"
+        return fromCursor?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "audio.mp3"
     }
 
     private fun sanitizeFileName(fileName: String): String {
-        val base = fileName.substringBeforeLast(".").ifBlank { "audio" }
-        val extension = fileName.substringAfterLast(".", "mp3")
-            .lowercase(Locale.ROOT)
-            .let { if (it in SUPPORTED_AUDIO_EXTENSIONS) it else "mp3" }
-        val sanitizedBase = base
-            .replace(Regex("[^A-Za-z0-9._ -]+"), "_")
-            .replace(Regex("\\s+"), " ")
+        val extension = extensionOf(fileName).let {
+            if (it in ProjectArchiveFormat.SUPPORTED_AUDIO_EXTENSIONS) it else "mp3"
+        }
+        val base = Normalizer.normalize(fileName.substringBeforeLast("."), Normalizer.Form.NFD)
+            .replace(MARKS, "")
+            .replace(NOT_ALLOWED, "_")
+            .trim(' ', '.', '_')
+            .take(MAX_BASE_LENGTH)
             .trim(' ', '.', '_')
             .ifBlank { "audio" }
-            .take(48)
-            .trim(' ', '.', '_')
-            .ifBlank { "audio" }
-        return "$sanitizedBase.$extension"
+        return "$base.$extension"
     }
 
-    private fun uniqueFileNameFor(context: PlaybackContext, requestedFileName: String): String {
-        val base = requestedFileName.substringBeforeLast(".")
-        val extension = requestedFileName.substringAfterLast(".", "mp3")
-        var candidate = requestedFileName
-        var index = 2
-        while (fileFor(context, candidate).exists()) {
-            val suffix = "-$index"
-            val trimmedBase = base.take((56 - suffix.length).coerceAtLeast(1)).trimEnd(' ', '.', '_')
-            candidate = "$trimmedBase$suffix.$extension"
-            index++
-        }
-        return candidate
+    /** Un nome libero nella cartella, e diverso da quelli degli audio pronti dell'app. */
+    private fun uniqueName(directory: String, requested: String): String {
+        val base = requested.substringBeforeLast(".")
+        val extension = requested.substringAfterLast(".")
+        return generateSequence(1) { it + 1 }
+            .map { index -> if (index == 1) requested else "$base-$index.$extension" }
+            .first { name -> !exists("$directory/$name") && !assetExists("$READY_TRACKS_DIRECTORY/$name") }
     }
 
-    private fun uniqueIdleFileNameFor(context: PlaybackContext, requestedFileName: String): String {
-        val base = requestedFileName.substringBeforeLast(".")
-        val extension = requestedFileName.substringAfterLast(".", "mp3")
-        var candidate = requestedFileName
-        var index = 2
-        while (fileFor(idleRelativePathFor(context, candidate)).exists()) {
-            val suffix = "-$index"
-            val trimmedBase = base.take((56 - suffix.length).coerceAtLeast(1)).trimEnd(' ', '.', '_')
-            candidate = "$trimmedBase$suffix.$extension"
-            index++
-        }
-        return candidate
-    }
-
-    private fun uniqueExplorationFileNameFor(context: PlaybackContext, requestedFileName: String): String {
-        val base = requestedFileName.substringBeforeLast(".")
-        val extension = requestedFileName.substringAfterLast(".", "mp3")
-        var candidate = requestedFileName
-        var index = 2
-        while (fileFor(explorationRelativePathFor(context, candidate)).exists()) {
-            val suffix = "-$index"
-            val trimmedBase = base.take((56 - suffix.length).coerceAtLeast(1)).trimEnd(' ', '.', '_')
-            candidate = "$trimmedBase$suffix.$extension"
-            index++
-        }
-        return candidate
-    }
-
-    private fun uniquePresentationFileNameFor(context: PlaybackContext, requestedFileName: String): String {
-        val base = requestedFileName.substringBeforeLast(".")
-        val extension = requestedFileName.substringAfterLast(".", "mp3")
-        var candidate = requestedFileName
-        var index = 2
-        while (fileFor(presentationRelativePathFor(context, candidate)).exists()) {
-            val suffix = "-$index"
-            val trimmedBase = base.take((56 - suffix.length).coerceAtLeast(1)).trimEnd(' ', '.', '_')
-            candidate = "$trimmedBase$suffix.$extension"
-            index++
-        }
-        return candidate
-    }
-
-    private fun uniqueBackgroundFileNameFor(deviceId: String, requestedFileName: String): String {
-        val base = requestedFileName.substringBeforeLast(".")
-        val extension = requestedFileName.substringAfterLast(".", "mp3")
-        var candidate = requestedFileName
-        var index = 2
-        while (fileFor(backgroundRelativePathFor(deviceId, candidate)).exists()) {
-            val suffix = "-$index"
-            val trimmedBase = base.take((56 - suffix.length).coerceAtLeast(1)).trimEnd(' ', '.', '_')
-            candidate = "$trimmedBase$suffix.$extension"
-            index++
-        }
-        return candidate
+    private fun extensionOf(fileName: String): String {
+        return fileName.substringAfterLast(".", "").lowercase(Locale.ROOT)
     }
 
     companion object {
-        private const val SOURCE_USER = "caricato"
-        private const val SOURCE_ASSET = "default"
         private const val PREFS_NAME = "historia_user_audio_prefs"
-        private val SUPPORTED_AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "wav", "ogg", "opus")
-
-        fun relativePathFor(context: PlaybackContext, fileName: String): String {
-            return buildPath(
-                deviceId = context.deviceId,
-                profile = context.profile,
-                language = context.language,
-                fileName = fileName
-            )
-        }
-
-        private fun buildPath(deviceId: String, profile: String, language: String, fileName: String): String {
-            return "${tracksRelativeDirFor(deviceId, profile, language)}/$fileName"
-        }
-
-        private fun tracksRelativeDirFor(context: PlaybackContext): String {
-            return tracksRelativeDirFor(context.deviceId, context.profile, context.language)
-        }
-
-        private fun tracksRelativeDirFor(deviceId: String, profile: String, language: String): String {
-            return "audio/$deviceId/$profile/$language/tracks"
-        }
+        private const val READY_TRACKS_DIRECTORY = "audio/default/tracks"
+        private const val PARTIAL_SUFFIX = ".part"
+        private const val MAX_BASE_LENGTH = 48
+        private const val LOW_SPACE_BYTES = 5L * 1024 * 1024
+        private val MARKS = Regex("\\p{Mn}+")
+        private val NOT_ALLOWED = Regex("[^A-Za-z0-9._ -]+")
 
         private fun hiddenAssetsKeyFor(context: PlaybackContext): String {
             return "hidden_assets:${context.deviceId}:${context.profile}:${context.language}"
         }
-    }
-
-    private fun fileFor(context: PlaybackContext, fileName: String): File {
-        return fileFor(relativePathFor(context, fileName))
-    }
-
-    private fun tracksDirFor(context: PlaybackContext): File {
-        return File(appContext.filesDir, "audio/${context.deviceId}/${context.profile}/${context.language}/tracks")
-    }
-
-    private fun String.trackIdOrNull(): Int? {
-        return substringBeforeLast(".").toIntOrNull()
     }
 }

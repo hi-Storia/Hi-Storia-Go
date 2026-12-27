@@ -2,20 +2,23 @@ package it.historia.player.ui.screens.project
 
 import android.net.Uri
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import it.historia.player.data.project.GuideRepository
 import it.historia.player.data.project.PreparedProjectImport
 import it.historia.player.data.project.ProjectArchiveException
-import it.historia.player.data.project.ProjectArchiveReader
 import it.historia.player.data.project.ProjectDocumentAccess
 import it.historia.player.data.project.ProjectImportSummary
 import it.historia.player.data.project.ProjectTransferManager
 import it.historia.player.domain.player.DeviceCatalog
+import it.historia.player.domain.project.AudioGuide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,150 +29,138 @@ import java.io.FileNotFoundException
 interface ProjectReplacementHost {
     val currentProjectDeviceId: String
     fun prepareForProjectReplacement()
-    fun onProjectReplacementFinished()
+    suspend fun onProjectReplacementFinished()
 }
 
-data class ProjectImportPreviewUi(
-    val projectName: String,
-    val schoolName: String,
-    val details: List<String>,
-    val profiles: List<String>,
-    val warnings: List<String>
-)
-
-data class ProjectTransferMessage(
-    val title: String,
-    val text: String,
-    val isError: Boolean
-)
-
 data class ProjectTransferUiState(
-    val busyMessage: String? = null,
-    val importPreview: ProjectImportPreviewUi? = null,
-    val message: ProjectTransferMessage? = null
+    val work: Work? = null,
+    /** Nome della copia appena salvata. */
+    val savedAs: String? = null,
+    /** Progetto ricevuto e controllato: aspetta che si confermi la sostituzione. */
+    val received: ProjectImportSummary? = null,
+    val saveProblem: String? = null,
+    val openProblem: String? = null
 ) {
-    val isBusy: Boolean get() = busyMessage != null
+    enum class Work { Saving, Checking, Replacing }
 }
 
 /**
- * Stato e flusso di esportazione/importazione del progetto. La serializzazione vive in
+ * Copia del progetto, apertura di uno ricevuto, ripartenza da zero. La serializzazione vive in
  * [ProjectTransferManager]; qui si coordinano I/O in background, conferma e messaggi.
  */
 class ProjectTransferViewModel(
     private val manager: ProjectTransferManager,
     private val documents: ProjectDocumentAccess,
+    private val guides: GuideRepository,
     private val host: ProjectReplacementHost,
+    private val nameOf: (Uri) -> String,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ProjectTransferUiState())
     val uiState: StateFlow<ProjectTransferUiState> = _uiState.asStateFlow()
 
+    private val _replaced = MutableSharedFlow<AudioGuide>(extraBufferCapacity = 1)
+
+    /** L'audioguida è un'altra: arrivata da fuori, oppure vuota. */
+    val replaced: SharedFlow<AudioGuide> = _replaced.asSharedFlow()
+
     private var preparedImport: PreparedProjectImport? = null
 
     fun onExportDestinationSelected(uri: Uri?) {
-        if (uri == null) {
-            showMessage("Esportazione annullata", "Nessun file è stato creato.", isError = false)
-            return
-        }
-        if (uiState.value.isBusy) return
+        if (uri == null || uiState.value.work != null) return
         val device = DeviceCatalog.findDevice(host.currentProjectDeviceId) ?: DeviceCatalog.devices.first()
-
         viewModelScope.launch {
-            setBusy("Esportazione del progetto in corso…")
-            val result = runIo {
+            discardPreparedImport()
+            _uiState.value = ProjectTransferUiState(work = ProjectTransferUiState.Work.Saving)
+            runIo {
                 documents.openOutput(uri).use { output -> manager.export(device, output) }
+                nameOf(uri)
+            }.onSuccess { name ->
+                _uiState.value = ProjectTransferUiState(savedAs = name)
+            }.onFailure { error ->
+                withContext(ioDispatcher) { documents.deleteQuietly(uri) }
+                _uiState.value = ProjectTransferUiState(saveProblem = error.toUserMessage())
             }
-            result
-                .onSuccess { exported ->
-                    showMessage(
-                        title = "Progetto esportato",
-                        text = "Archivio creato con ${exported.audioFileCount} file audio " +
-                            "(${ProjectArchiveReader.formatMegabytes(exported.totalAudioBytes)}). " +
-                            "Copialo sull'altro smartphone e usa \"Importa progetto\".",
-                        isError = false
-                    )
-                }
-                .onFailure { error ->
-                    withContext(ioDispatcher) { documents.deleteQuietly(uri) }
-                    showMessage("Esportazione non riuscita", error.toUserMessage(), isError = true)
-                }
         }
     }
 
-    fun onImportArchiveSelected(uri: Uri?) {
-        if (uri == null || uiState.value.isBusy) return
-        discardPreparedImport()
-
+    /** Controlla il file scelto; se non c'è niente da sostituire lo apre subito. */
+    fun onImportArchiveSelected(uri: Uri?, askFirst: Boolean) {
+        if (uri == null || uiState.value.work != null) return
         viewModelScope.launch {
-            setBusy("Verifica dell'archivio in corso…")
+            discardPreparedImport()
+            _uiState.value = ProjectTransferUiState(work = ProjectTransferUiState.Work.Checking)
             runIo { documents.openInput(uri).use { input -> manager.prepareImport(input) } }
                 .onSuccess { prepared ->
                     preparedImport = prepared
-                    _uiState.update {
-                        it.copy(busyMessage = null, importPreview = prepared.summary.toPreviewUi())
-                    }
+                    _uiState.value = ProjectTransferUiState(received = prepared.summary)
+                    if (!askFirst) onImportConfirmed()
                 }
                 .onFailure { error ->
-                    showMessage("Archivio non importabile", error.toUserMessage(), isError = true)
+                    _uiState.value = ProjectTransferUiState(openProblem = error.toUserMessage())
                 }
         }
     }
 
     fun onImportConfirmed() {
         val prepared = preparedImport ?: return
-        if (uiState.value.isBusy) return
+        if (uiState.value.work != null) return
         preparedImport = null
+        replaceGuide { guides.edit { manager.applyImport(prepared) } }
+    }
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(importPreview = null, busyMessage = "Importazione del progetto in corso…") }
-            host.prepareForProjectReplacement()
-            val result = runIo { manager.applyImport(prepared) }
-            host.onProjectReplacementFinished()
-            result
-                .onSuccess {
-                    showMessage(
-                        title = "Progetto importato",
-                        text = "\"${prepared.summary.projectName.ifBlank { "Progetto" }}\" è ora il progetto " +
-                            "corrente ed è pronto all'uso.",
-                        isError = false
-                    )
-                }
-                .onFailure { error ->
-                    showMessage("Importazione non riuscita", error.toUserMessage(), isError = true)
-                }
+    /** Cancella frase, audio e impostazioni. */
+    fun startOver() {
+        if (uiState.value.work != null) return
+        viewModelScope.launch { discardPreparedImport() }
+        replaceGuide { guides.edit { clear() } }
+    }
+
+    /** Lascia stare: niente è cambiato. */
+    fun onImportCancelled() {
+        viewModelScope.launch { discardPreparedImport() }
+        _uiState.update { it.copy(received = null, openProblem = null) }
+    }
+
+    fun onDocumentPickerUnavailable(saving: Boolean) {
+        val text = "Su questo telefono non c’è un’app per scegliere o salvare file."
+        _uiState.value = if (saving) {
+            ProjectTransferUiState(saveProblem = text)
+        } else {
+            ProjectTransferUiState(openProblem = text)
         }
     }
 
-    fun onImportCancelled() {
-        discardPreparedImport()
-        _uiState.update { it.copy(importPreview = null) }
+    /** Chi torna sulla pagina non trova i messaggi di prima; una domanda senza risposta vale come un no. */
+    fun forgetMessages() {
+        if (uiState.value.work != null) return
+        viewModelScope.launch { discardPreparedImport() }
+        _uiState.value = ProjectTransferUiState()
     }
 
-    fun onDocumentPickerUnavailable() {
-        showMessage(
-            title = "Selezione file non disponibile",
-            text = "Su questo smartphone non è disponibile un'app per scegliere o salvare file.",
-            isError = true
-        )
-    }
-
-    fun onMessageDismissed() {
-        _uiState.update { it.copy(message = null) }
+    private fun replaceGuide(replace: suspend () -> Unit) {
+        viewModelScope.launch {
+            _uiState.value = ProjectTransferUiState(work = ProjectTransferUiState.Work.Replacing)
+            host.prepareForProjectReplacement()
+            val result = runIo { replace() }
+            host.onProjectReplacementFinished()
+            _uiState.value = ProjectTransferUiState(openProblem = result.exceptionOrNull()?.toUserMessage())
+            if (result.isSuccess) guides.guide.value?.let { _replaced.emit(it) }
+        }
     }
 
     override fun onCleared() {
         preparedImport?.let(manager::discardImport)
         preparedImport = null
-        super.onCleared()
     }
 
-    private fun discardPreparedImport() {
+    private suspend fun discardPreparedImport() {
         val prepared = preparedImport ?: return
         preparedImport = null
-        viewModelScope.launch { runIo { manager.discardImport(prepared) } }
+        runIo { manager.discardImport(prepared) }
     }
 
-    private suspend fun <T> runIo(block: () -> T): Result<T> {
+    private suspend fun <T> runIo(block: suspend () -> T): Result<T> {
         return try {
             Result.success(withContext(ioDispatcher) { block() })
         } catch (error: CancellationException) {
@@ -179,58 +170,10 @@ class ProjectTransferViewModel(
         }
     }
 
-    private fun setBusy(message: String) {
-        _uiState.update { it.copy(busyMessage = message, message = null) }
-    }
-
-    private fun showMessage(title: String, text: String, isError: Boolean) {
-        _uiState.update {
-            it.copy(busyMessage = null, message = ProjectTransferMessage(title, text, isError))
-        }
-    }
-
-    private fun Throwable.toUserMessage(): String {
-        return when (this) {
-            is ProjectArchiveException -> message.orEmpty()
-            is FileNotFoundException -> "Impossibile accedere al file selezionato."
-            is SecurityException -> "Permesso negato per il file selezionato."
-            else -> "Errore imprevisto: ${message ?: javaClass.simpleName}"
-        }
-    }
-
-    private fun ProjectImportSummary.toPreviewUi(): ProjectImportPreviewUi {
-        val details = buildList {
-            add("Attivatori: $trackCount")
-            add("Serie: $seriesCount ($enabledSeriesCount attive)")
-            add("File audio: $audioFileCount (${ProjectArchiveReader.formatMegabytes(totalAudioBytes)})")
-            if (createdAt.isNotBlank()) add("Esportato il: ${createdAt.replace('T', ' ').removeSuffix("Z")} UTC")
-            if (sourceAppVersion.isNotBlank()) add("Creato con: $sourceAppVersion (formato v$schemaVersion)")
-        }
-        val profileLines = profiles.map { profile ->
-            profile.label + ": " + profile.languages.joinToString(", ") { language ->
-                if (language.enabled) language.label else "${language.label} (disattivata)"
-            }
-        }
-        return ProjectImportPreviewUi(
-            projectName = projectName,
-            schoolName = schoolName,
-            details = details,
-            profiles = profileLines,
-            warnings = warnings
-        )
-    }
-}
-
-class ProjectTransferViewModelFactory(
-    private val manager: ProjectTransferManager,
-    private val documents: ProjectDocumentAccess,
-    private val host: ProjectReplacementHost
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(ProjectTransferViewModel::class.java)) {
-            return ProjectTransferViewModel(manager, documents, host) as T
-        }
-        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+    private fun Throwable.toUserMessage(): String = when (this) {
+        is ProjectArchiveException -> message.orEmpty()
+        is FileNotFoundException -> "Il file scelto non si apre."
+        is SecurityException -> "Android non permette di usare il file scelto."
+        else -> "Qualcosa non ha funzionato: ${message ?: javaClass.simpleName}"
     }
 }

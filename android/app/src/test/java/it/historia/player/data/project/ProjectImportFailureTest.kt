@@ -238,7 +238,7 @@ class ProjectImportFailureTest {
 
     @Test
     fun failureAtEveryApplyStageRestoresTheExistingProject() {
-        ImportStage.values().forEach { stage ->
+        (ImportStage.values().toList() - ImportStage.AUDIO_RESTORED).forEach { stage ->
             val prepared = fixture.prepare(validArchive)
             fixture.manager.faultInjector = { current ->
                 if (current == stage) throw IOException("guasto simulato in $stage")
@@ -297,6 +297,48 @@ class ProjectImportFailureTest {
                 assertEquals(stage.name, existing, fixture.projectState())
                 assertEquals(stage.name, emptyList<String>(), fixture.leftoverTransferFiles())
             }
+    }
+
+    @Test
+    fun aRollbackCanBeInterruptedToo() {
+        // Il telefono si spegne durante l'importazione, e di nuovo mentre la si annulla.
+        val prepared = fixture.prepare(validArchive)
+        fixture.manager.faultInjector = { stage ->
+            if (stage == ImportStage.PREFERENCES_WRITTEN || stage == ImportStage.AUDIO_RESTORED) throw IOException("spento")
+        }
+        assertTrue(runCatching { fixture.manager.applyImport(prepared) }.isFailure)
+        repeat(2) { assertTrue(runCatching { fixture.manager.recoverInterruptedImport() }.isFailure) }
+        fixture.manager.faultInjector = null
+
+        assertTrue(fixture.manager.recoverInterruptedImport())
+        assertEquals(existing, fixture.projectState())
+        assertEquals(emptyList<String>(), fixture.leftoverTransferFiles())
+        assertFalse(fixture.manager.recoverInterruptedImport())
+    }
+
+    @Test
+    fun whereThereWasNoAudioNoneIsLeft() {
+        fixture.wipeProject()
+        fixture.editor.setName("Il ponte")
+        val before = fixture.projectState()
+        listOf(ImportStage.AUDIO_BACKED_UP, ImportStage.AUDIO_INSTALLED, ImportStage.PREFERENCES_WRITTEN).forEach { stage ->
+            val prepared = fixture.prepare(validArchive)
+            fixture.manager.faultInjector = { if (it == stage) throw IOException("guasto") }
+            assertTrue(runCatching { fixture.manager.applyImport(prepared) }.isFailure)
+            fixture.manager.faultInjector = null
+            assertEquals(stage.name, before, fixture.projectState())
+        }
+    }
+
+    @Test
+    fun aFinishedRollbackIsNotRepeated() {
+        // Spento dopo aver ripristinato tutto, prima di cancellare il journal.
+        fixture.workDir.mkdirs()
+        File(fixture.workDir, "import-journal.json")
+            .writeText("""{"version":1,"phase":"apply","deviceId":"${fixture.deviceId}"}""")
+        fixture.manager.recoverInterruptedImport()
+        assertEquals(existing, fixture.projectState())
+        assertEquals(emptyList<String>(), fixture.leftoverTransferFiles())
     }
 
     @Test

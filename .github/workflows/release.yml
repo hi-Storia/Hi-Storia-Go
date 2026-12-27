@@ -1,8 +1,10 @@
-name: Release APK
+name: Release
 
 # Pubblica un APK firmato su GitHub Releases quando viene pushato un tag `vX.Y.Z[-suffisso]`
 # uguale a `v` + versionName di android/app/build.gradle.kts (vedi docs/release.md).
-# Avvio manuale (workflow_dispatch): costruisce e firma l'APK come artifact, senza pubblicare.
+# Insieme prepara l'app bundle (.aab) da caricare a mano su Google Play (vedi docs/google-play.md):
+# resta fra gli artifact dell'esecuzione e non va nella release.
+# Avvio manuale (workflow_dispatch): costruisce e firma i due file come artifact, senza pubblicare.
 
 on:
   push:
@@ -64,13 +66,13 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest
         working-directory: android
 
-      - name: Build signed release APK
+      - name: Build signed release APK and app bundle
         env:
           HISTORIA_KEYSTORE_FILE: ${{ runner.temp }}/historia-release.jks
           HISTORIA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           HISTORIA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           HISTORIA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease -Phistoria.requireReleaseSigning=true --no-configuration-cache
+        run: ./gradlew :app:assembleRelease :app:bundleRelease -Phistoria.requireReleaseSigning=true --no-configuration-cache
         working-directory: android
 
       - name: Remove keystore
@@ -99,6 +101,17 @@ jobs:
           cp "$APK" "dist/$FILE"
           (cd dist && sha256sum "$FILE" > "$FILE.sha256")
           CERT_SHA256=$(grep -m1 "certificate SHA-256 digest" apksigner.txt | awk '{print $NF}')
+
+          # Google Play riconosce chi carica dalla firma: dev'essere la stessa dell'APK.
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          AAB_SHA256=$(keytool -printcert -jarfile "$AAB" | grep -m1 "SHA256:" | awk '{print $NF}' | tr -d ':' | tr 'A-F' 'a-f')
+          if [ "$AAB_SHA256" != "$CERT_SHA256" ]; then
+            echo "::error::L'app bundle non è firmato con la stessa chiave dell'APK."
+            exit 1
+          fi
+          mkdir -p play
+          cp "$AAB" "play/HiStoriaGo-${VERSION_NAME}.aab"
+
           {
             echo "version_name=$VERSION_NAME"
             echo "version_code=$VERSION_CODE"
@@ -112,6 +125,13 @@ jobs:
         with:
           name: HiStoriaGo-${{ steps.apk.outputs.version_name }}
           path: dist/
+          if-no-files-found: error
+
+      - name: Upload app bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HiStoriaGo-${{ steps.apk.outputs.version_name }}-google-play
+          path: play/
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -137,8 +157,9 @@ jobs:
           3. Tocca **Installa**. Se Play Protect avvisa che l'app è sconosciuta, scegli *Altri dettagli → Installa comunque*.
 
           Gli aggiornamenti si installano sopra la versione precedente mantenendo i dati.
-          Se sullo smartphone c'è una build di sviluppo (debug) va prima disinstallata: esporta il progetto
-          (*Progetto → Esporta progetto*), disinstalla, installa questo APK e reimporta il progetto.
+          Se sullo smartphone c'è una build di sviluppo (debug) va prima disinstallata: salva una copia del
+          progetto (*Copia e ripristino → Salva una copia*, o *Progetto → Esporta progetto* nelle build con
+          l'area Admin), disinstalla, installa questo APK e scegli *Apri un progetto ricevuto*.
 
           ### Verifica
           - versionCode: ${VERSION_CODE}

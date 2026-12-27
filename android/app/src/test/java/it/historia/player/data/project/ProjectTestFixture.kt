@@ -1,7 +1,10 @@
 package it.historia.player.data.project
 
 import android.content.Context
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import it.historia.player.data.audio.AudioImport
+import it.historia.player.data.audio.AudioInfo
 import it.historia.player.data.audio.UserAudioStore
 import it.historia.player.data.preferences.BackgroundMusicSettings
 import it.historia.player.data.preferences.BackgroundMusicSettingsStore
@@ -19,12 +22,28 @@ import it.historia.player.data.preferences.SignalMappingStore
 import it.historia.player.domain.model.PlaybackContext
 import it.historia.player.domain.player.DefaultAudioAssets
 import it.historia.player.domain.player.DeviceCatalog
+import kotlinx.coroutines.CoroutineDispatcher
+import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlin.coroutines.CoroutineContext
+
+/** Un lavoro lungo: va avanti solo quando lo dice la prova. */
+class PausedDispatcher : CoroutineDispatcher() {
+    private val waiting = ArrayDeque<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        waiting += block
+    }
+
+    fun proceed() {
+        while (waiting.isNotEmpty()) waiting.removeFirst().run()
+    }
+}
 
 /**
  * Ambiente di test con store reali (Robolectric): simula lo smartphone di origine e quello di
@@ -35,7 +54,10 @@ class ProjectTestFixture {
     val device = DeviceCatalog.devices.first()
     val deviceId = device.deviceId
 
-    val userAudioStore = UserAudioStore(context)
+    /** Nei test è audio ogni file che non comincia con "non-audio". */
+    val userAudioStore = UserAudioStore(context) { file ->
+        if (file.readText().startsWith("non-audio")) null else AudioInfo(durationMs = file.length() * 1_000L)
+    }
     val projectSettingsStore = ProjectSettingsStore(context)
     val signalMappingStore = SignalMappingStore(context)
     val idleSettingsStore = IdleSettingsStore(context)
@@ -63,6 +85,20 @@ class ProjectTestFixture {
         assetExists = { it in apkAssets }
     )
 
+    val editor = ProjectEditor(
+        device = device,
+        audio = userAudioStore,
+        settings = projectSettingsStore,
+        signals = signalMappingStore,
+        idle = idleSettingsStore,
+        exploration = explorationSettingsStore,
+        presentation = presentationSettingsStore,
+        music = backgroundMusicSettingsStore,
+        storage = storage,
+        trashDir = File(context.cacheDir, "removed-audio"),
+        assetExists = { it in apkAssets }
+    )
+
     val workDir = File(context.filesDir, "project_transfer")
     var availableSpace = Long.MAX_VALUE
 
@@ -78,6 +114,22 @@ class ProjectTestFixture {
     val projectAudioDir: File get() = userAudioStore.projectAudioDir(deviceId)
 
     fun ctx(profile: String, language: String) = PlaybackContext(deviceId, profile, language)
+
+    /** Un documento scelto da un'altra app: [name] è il nome che si vede nella raccolta. */
+    fun document(name: String, content: String = name): Uri {
+        val uri = Uri.parse("content://prova/${Uri.encode(name)}")
+        shadowOf(context.contentResolver).registerInputStreamSupplier(uri) {
+            ByteArrayInputStream(content.toByteArray())
+        }
+        return uri
+    }
+
+    /** Un documento già copiato nella memoria dell'app, pronto per andare al suo posto. */
+    fun received(name: String, content: String = name): AudioImport {
+        return userAudioStore.receive(listOf(document(name, content))).single()
+    }
+
+    fun received(names: List<String>): List<AudioImport> = userAudioStore.receive(names.map { document(it) })
 
     fun writeAudio(relativeToProject: String, content: String): File {
         val file = File(projectAudioDir, relativeToProject)

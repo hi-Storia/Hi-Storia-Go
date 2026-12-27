@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.HiStoria" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/historia_petrol</item>
+        <item name="android:windowSplashScreenBackground">@color/historia_petrol</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+    </style>
+</resources>

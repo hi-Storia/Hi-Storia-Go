@@ -1,0 +1,31 @@
+Hi-Storia Go fa dello smartphone l'audioguida di un modello tattile: chi visita tocca una parte del modello e il telefono la racconta.
+
+È pensata per i modelli di Hi-Storia, che studenti e docenti costruiscono per far toccare e ascoltare un bene culturale. Il modello si collega al telefono con un cavo USB.
+
+PER CHI VISITA
+• Si tocca il modello e si ascolta: sullo schermo non c'è altro da imparare.
+• Se l'audioguida ha più lingue o più narrazioni, per esempio per adulti e per persone non vedenti, si sceglie all'inizio.
+• Le pagine sono in italiano, inglese, francese, spagnolo, tedesco e arabo.
+• Con l'esplorazione, un bip avvisa quando le mani trovano una parte che racconta.
+• Se il modello non è collegato, i racconti si ascoltano scegliendo un numero.
+
+PER CHI PREPARA L'AUDIOGUIDA
+• Al primo avvio si completa una frase: che cosa racconta, per chi, in che lingua, con quanti attivatori.
+• Gli audio si caricano dal telefono, uno alla volta o tutti insieme.
+• Ogni attivatore ha un nome e un volume.
+• La musica di sottofondo si abbassa quando parla una voce.
+• Se nessuno tocca il modello da qualche minuto, un invito richiama l'attenzione.
+• Una copia dell'audioguida sta in un solo file, da conservare o aprire su un altro telefono.
+• Si regola la sensibilità al tocco e si controlla come sta la scheda elettronica.
+
+La gestione è in italiano e si apre con cinque tocchi sul logo.
+
+CHE COSA SERVE
+• Un telefono con Android 8 o successivo che accetti dispositivi USB (OTG). Va bene anche un telefono usato: l'app è nata anche per dare loro una seconda vita.
+• Un modello tattile con una scheda compatibile con Arduino.
+• Gli audio della vostra audioguida: appena installata, l'app è vuota.
+
+NESSUN DATO RACCOLTO
+Non ci sono registrazione né pubblicità. L'app funziona senza connessione a Internet e tutto resta sul telefono.
+
+Hi-Storia Go è un programma libero, con licenza EUPL 1.2. Il codice è su github.com/hi-Storia/Hi-Storia-Go

@@ -47,6 +47,18 @@ data class UsbConnectionStatus(
     val reason: UsbDisconnectReason? = null
 )
 
+/** Il collegamento con la scheda elettronica: righe che arrivano, comandi che partono. */
+interface BoardLink {
+    val incomingLines: Flow<String>
+    val connectionStatus: StateFlow<UsbConnectionStatus>
+    val ioStatus: StateFlow<UsbIoStatus>
+
+    fun startUsbAutoconnect()
+    fun restartUsbConnection()
+    fun sendLine(line: String)
+    fun close()
+}
+
 data class UsbIoStatus(
     val byteCount: Long = 0L,
     val lastByteAtMs: Long? = null,
@@ -58,36 +70,31 @@ data class UsbIoStatus(
 class UsbSerialManager(
     context: Context,
     private val serialLogBuffer: SerialLogBuffer
-) {
+) : BoardLink {
     private val appContext: Context = context.applicationContext
     private val usbManager: UsbManager = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _incomingLines = MutableSharedFlow<String>(extraBufferCapacity = 64)
-    val incomingLines: Flow<String> = _incomingLines.asSharedFlow()
+    override val incomingLines: Flow<String> = _incomingLines.asSharedFlow()
 
-    private val _connectionStatus = MutableStateFlow(
-        UsbConnectionStatus(
-            state = UsbConnectionState.DISCONNECTED,
-            reason = UsbDisconnectReason.NO_DEVICE
-        )
-    )
-    val connectionStatus: StateFlow<UsbConnectionStatus> = _connectionStatus.asStateFlow()
+    /** Senza un motivo finché la scheda non è stata cercata la prima volta. */
+    private val _connectionStatus = MutableStateFlow(UsbConnectionStatus(UsbConnectionState.DISCONNECTED))
+    override val connectionStatus: StateFlow<UsbConnectionStatus> = _connectionStatus.asStateFlow()
 
     private val _ioStatus = MutableStateFlow(UsbIoStatus())
-    val ioStatus: StateFlow<UsbIoStatus> = _ioStatus.asStateFlow()
+    override val ioStatus: StateFlow<UsbIoStatus> = _ioStatus.asStateFlow()
 
     private val lock = Any()
     private var activePort: UsbSerialPort? = null
     private var activeConnection: UsbDeviceConnection? = null
     private var activeDeviceId: Int? = null
 
-    private var mockJob: Job? = null
+    /** La scheda per cui Android ha chiesto, l'ultima volta, se l'app può usarla. */
+    private var askedDeviceId: Int? = null
+
     private var readJob: Job? = null
     private var receiverRegistered = false
-
-    @Volatile
-    private var mockMaxTrack: Int = 7
 
     private val lineBuffer = StringBuilder()
     private var lastByteWasCr = false
@@ -99,8 +106,8 @@ class UsbSerialManager(
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> startUsbAutoconnect()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val detached = intent.getUsbDeviceCompat()
-                    val currentId = synchronized(lock) { activeDeviceId }
-                    if (detached == null || detached.deviceId == currentId) {
+                    val ours = synchronized(lock) { listOf(activeDeviceId, askedDeviceId) }
+                    if (detached == null || detached.deviceId in ours) {
                         stopUsb(UsbDisconnectReason.DETACHED)
                     }
                 }
@@ -112,10 +119,7 @@ class UsbSerialManager(
         registerReceivers()
     }
 
-    fun startUsbAutoconnect() {
-        mockJob?.cancel()
-        mockJob = null
-
+    override fun startUsbAutoconnect() {
         appendStructuredLog("USB: searching drivers")
 
         scope.launch {
@@ -139,7 +143,7 @@ class UsbSerialManager(
         stopUsbInternal(reason = reason, emitState = true)
     }
 
-    fun restartUsbConnection() {
+    override fun restartUsbConnection() {
         scope.launch {
             appendStructuredLog("USB: manual restart requested")
             stopUsbInternal(reason = UsbDisconnectReason.STOPPED, emitState = true)
@@ -148,7 +152,7 @@ class UsbSerialManager(
         }
     }
 
-    fun sendLine(line: String) {
+    override fun sendLine(line: String) {
         scope.launch {
             val payload = if (line.endsWith("\r\n")) line else "$line\r\n"
             val bytes = payload.toByteArray(Charsets.UTF_8)
@@ -170,38 +174,23 @@ class UsbSerialManager(
         }
     }
 
-    fun startMock(maxTrack: Int) {
-        mockMaxTrack = sanitizeMaxTrack(maxTrack)
-        if (mockJob?.isActive == true) return
+    /** Per provare l'app senza scheda (solo versioni di sviluppo, vedi `SimulatedBoardReceiver`). */
+    fun simulateConnection(connected: Boolean, reason: UsbDisconnectReason = UsbDisconnectReason.DETACHED) {
+        updateConnectionState(
+            state = if (connected) UsbConnectionState.CONNECTED else UsbConnectionState.DISCONNECTED,
+            reason = reason.takeUnless { connected }
+        )
+    }
 
-        mockJob = scope.launch {
-            var touch = 1
-            var counter = 0
-            while (isActive) {
-                if (counter % 8 == 0) {
-                    _incomingLines.emit("MSG:HI-STORIA READY")
-                }
-
-                val currentMaxTrack = sanitizeMaxTrack(mockMaxTrack)
-                if (touch > currentMaxTrack) {
-                    touch = 1
-                }
-
-                _incomingLines.emit("T$touch")
-                touch++
-                counter++
-                delay(2000)
-            }
+    /** Come [simulateConnection]: fa arrivare [line] come se l'avesse scritta la scheda. */
+    fun simulateLine(line: String) {
+        scope.launch {
+            appendStructuredLog("RX: $line")
+            _incomingLines.emit(line)
         }
     }
 
-    fun setMockMaxTrack(maxTrack: Int) {
-        mockMaxTrack = sanitizeMaxTrack(maxTrack)
-    }
-
-    fun close() {
-        mockJob?.cancel()
-        mockJob = null
+    override fun close() {
         stopUsbInternal(reason = UsbDisconnectReason.STOPPED, emitState = false)
         unregisterReceivers()
         scope.cancel()
@@ -358,7 +347,12 @@ class UsbSerialManager(
 
         val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
         if (!granted) {
-            updateConnectionState(UsbConnectionState.DISCONNECTED, UsbDisconnectReason.NO_PERMISSION)
+            // Staccando la scheda la domanda si chiude da sola, ma non è un no.
+            val attached = usbManager.deviceList.values.any { it.deviceId == device.deviceId }
+            updateConnectionState(
+                UsbConnectionState.DISCONNECTED,
+                if (attached) UsbDisconnectReason.NO_PERMISSION else UsbDisconnectReason.DETACHED
+            )
             return
         }
 
@@ -370,6 +364,7 @@ class UsbSerialManager(
     }
 
     private fun requestPermission(device: UsbDevice) {
+        synchronized(lock) { askedDeviceId = device.deviceId }
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(appContext.packageName)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
@@ -445,10 +440,6 @@ class UsbSerialManager(
 
     private fun appendStructuredLog(line: String) {
         serialLogBuffer.append(line)
-    }
-
-    private fun sanitizeMaxTrack(value: Int): Int {
-        return value.coerceAtLeast(1)
     }
 
     @Suppress("DEPRECATION")

@@ -1,0 +1,142 @@
+package it.historia.player.ui.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import it.historia.player.ui.theme.HiStoriaColors
+
+/**
+ * Il marchio Hi-Storia in vettoriale: mani e ombra restano grigie, torri e scritta prendono [color]
+ * (petrolio sulle pagine chiare, quasi bianco su quelle scure).
+ */
+@Composable
+fun HiStoriaLogo(
+    color: Color,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    description: String? = "Hi-Storia"
+) {
+    val vector = remember(color) { logoVector(color) }
+    Image(
+        painter = rememberVectorPainter(vector),
+        contentDescription = description,
+        modifier = modifier.size(width, height)
+    )
+}
+
+/** Dal marchio a quello che gli sta accanto, riga verticale compresa. */
+internal val LOGO_SPACE = 30.dp
+
+/** La riga verticale dopo il marchio, largo [logo]: è alta quanto tutta la testata. */
+internal fun Modifier.dividerAfterLogo(logo: Dp): Modifier = drawBehind {
+    val width = 2.dp.toPx()
+    val start = (logo + (LOGO_SPACE - 2.dp) / 2).toPx()
+    drawRect(
+        color = HiStoriaColors.Sky,
+        topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start, 0f),
+        size = Size(width, size.height)
+    )
+}
+
+private fun logoVector(color: Color): ImageVector {
+    return ImageVector.Builder(
+        name = "HiStoriaLogo",
+        defaultWidth = LOGO_WIDTH.dp,
+        defaultHeight = LOGO_HEIGHT.dp,
+        viewportWidth = LOGO_WIDTH,
+        viewportHeight = LOGO_HEIGHT
+    )
+        .addPath(addPathNodes(SHADOW), fill = SolidColor(Color(0xFF808080)))
+        .addPath(addPathNodes(HANDS), fill = SolidColor(Color(0xFFB3B3B3)))
+        .addPath(addPathNodes(TOWERS), pathFillType = PathFillType.EvenOdd, fill = SolidColor(color))
+        .addPath(addPathNodes(WORDMARK), pathFillType = PathFillType.EvenOdd, fill = SolidColor(color))
+        .build()
+}
+
+private const val LOGO_WIDTH = 860.5f
+private const val LOGO_HEIGHT = 784f
+
+private const val SHADOW =
+    "M107 565.2L106.2 511L109.2 495.5L117.2 478.5L135.8 455L143.2 443L148 432.8L165 448.8L177 458.2L178.2" +
+        " 459.5L177.8 462.5L173.8 471L155.2 487L150.2 495.5L147.8 506L146.8 518L147.8 544L132.5 553.2ZM771.5" +
+        " 564.8L744.5 552.2L731.2 544L731.8 517.5L730.8 506.5L728.2 496L722.8 486.5L704.8 470.5L701.2 463" +
+        "L700.8 459.5L715.5 447.2L730.5 432.8L742.8 454.5L761.2 478L769.8 496L772.8 513.5Z"
+
+private const val HANDS =
+    "M25 587.8L24.2 584L26.8 508.5L27.2 453.5L26.2 416.5L23.8 382.5L24.2 357.5L26.2 342.5L31.8 320L39.2" +
+        " 300.5L46.8 286L56.8 270.5L73.2 250.5L88 236.2L105.5 222.2L105.8 260.5L107.8 297.5L107.2 321L110" +
+        " 324.2L113.5 324.8L115.5 323.8L121.5 317.2L189.5 260.8L200.5 256.8L207.5 257.2L213.5 259.8L220.2" +
+        " 265.5L224.2 271.5L225.2 279.5L223.2 285.5L218.8 292L202.8 309L174.8 335.5L167.8 345L164.8 351L161.8" +
+        " 362.5L162.2 388.5L155.8 411.5L148.2 432.5L135.8 455L117.2 478.5L109.8 494L106.2 511L106.8 565L71" +
+        " 577.8ZM854 587.8L811.5 578.8L771.8 565L772.8 513.5L769.2 494.5L761.2 478L742.8 454.5L731.2 434" +
+        "L717.2 391.5L716.2 387L716.8 360L715.2 354L710.8 344.5L702.2 333.5L691.5 324.2L659.8 291.5L654.8" +
+        " 283.5L653.8 280L654.2 272.5L657.8 266.5L665.5 259.8L671.5 257.2L678.5 256.8L691 261.8L758 317.8" +
+        "L762.5 323.2L765.5 324.8L769 324.2L771.8 321L771.2 292.5L774 222.8L792 237.2L809.2 254.5L821.8 270" +
+        "L831.2 284.5L840.2 302L847.2 320.5L852.2 340.5L854.8 359.5L855.2 378.5L851.8 444L851.8 494.5Z"
+
+private const val TOWERS =
+    "M234.5 498.2L206.5 480.2L183 463.2L162.5 446.2L148.2 432.5L155.8 411.5L162.2 388.5L162.8 379L161.8" +
+        " 374.5L161.8 362.5L164.8 351L167.8 345L174.8 335.5L202.8 309L221.8 288L225.2 279.5L224.8 273L222.2" +
+        " 268L215 260.8L210.5 258.2L205 256.8L194.5 258.2L184 264.8L121.5 317.2L115.5 323.8L113.5 324.8L110" +
+        " 324.2L107.2 321L107.8 297.5L105.8 260.5L105.2 222L105.2 153L100.8 143.5L88.8 128L83.2 119L78.2" +
+        " 105.5L74.2 64L73.2 18.5L71.5 -0.2L111.5 -0.2L114 40.8L149.2 40.5L152 -0.2L187.2 0L188.8 12.5L189.8" +
+        " 40L190.5 40.8L225.2 40.5L227.5 -0.2L267.8 0L266.2 61L261.8 107.5L260.2 112.5L255.2 122L238.8 143.5" +
+        "L234.8 154ZM582 300.2L297 300.2L296.8 184L333.5 183.8L336.2 231L370 231.2L370.8 201.5L372.8 184" +
+        "L414.5 183.8L416.2 199L417.2 231L452.5 231.2L454.2 191.5L455.5 183.8L500.5 183.8L501.8 189.5L503.8" +
+        " 231L541 231.2L544.2 184L582 183.8ZM485.5 557.8L483.8 557L483.8 467.5L482.8 462L477.2 449.5L470" +
+        " 440.8L459 433.2L446 429.2L439 428.8L429.5 429.8L415.5 435.2L403.8 445.5L397.2 456.5L394.2 468.5L394" +
+        " 555.8L364.5 550.8L333 543.8L308.5 535.8L299 531.2L297.2 529.5L295.8 527L296 356.8L582.2 357L582.2" +
+        " 530.5L577 534.8L570.5 537.2L512 552.8ZM173 631.2L161 630.2L158 628.8L153.8 623.5L152.8 617.5L154.2" +
+        " 608.5L157 604.8L161 602.2L165 601.2L176.5 601.8L182 604.8L185.2 610L185.2 624L178.5 629.8ZM322" +
+        " 783.2L306 782.8L296 781.2L284 777.8L276.2 774L276.5 745.8L303.5 755.8L316 757.8L324 757.8L333 755.8" +
+        "L337.5 752.8L340.8 748L341.8 744L340.8 736L333.5 728.2L302 711.8L288.8 700.5L283.8 693.5L280.2 685" +
+        "L278.8 675L279.2 667.5L281.8 658L286.2 650L292.5 643.2L299 638.8L315.5 633.2L324.5 632.2L339.5 632.8" +
+        "L350 634.8L372.2 642.5L362.8 666.5L361.5 667.2L349.5 662.2L338.5 659.2L322.5 658.8L317 660.8L312.2" +
+        " 665L309.8 671.5L310.2 678L312.2 681.5L319 687.8L347 701.8L359.5 710.2L365.2 716L369.8 723L372.8 733" +
+        "L373.2 741L371.8 740.5L371.2 749L367.8 759.5L363.8 765.5L358 771.2L343.5 779.2L334.5 781.8ZM120.5" +
+        " 780.2L89.2 780L89 717.2L31.5 717.2L31.2 780L-0.2 780L0 633.8L31.2 634L31.5 690.8L89 690.8L89.2 634" +
+        "L120.8 634ZM440.5 783.8L429 783.8L419 781.8L410.5 777.2L404.8 770.5L400.2 758L399.2 747.5L399.2 693" +
+        "L385 692.8L384.2 692L384.2 679L401.8 668.5L410.5 644.8L430.2 645L430.5 668.2L461 668.2L461.8 669" +
+        "L461.5 691.8L430.2 692L430.2 748L432.2 753.5L435.5 756.8L439.5 758.2L448 758.2L462.2 755.5L462.2 778" +
+        "L453 781.8ZM536 783.2L523 782.8L512 780.2L502.5 775.8L496.5 771.2L489.8 764L484.2 755.5L480.2 744.5" +
+        "L477.8 730.5L477.8 718.5L479.8 705.5L482.8 696.5L487.2 688L496 678.2L502.5 673.8L512 669.8L524.5" +
+        " 667.2L539.5 667.2L548.5 668.8L556 671.2L565.5 676.8L573.8 684.5L579.2 692L584.8 705L586.8 716L586.8" +
+        " 733.5L585.8 740.5L582.2 752.5L575.2 764.5L567.5 772.2L556.5 778.8L547 781.8ZM185 781.2L155 781.2" +
+        "L154.2 780.5L154.2 669L155 668.2L185.2 668.5ZM537.2 758L542.5 756.8L546 754.8L549.2 751.5L552.2 746" +
+        "L555.2 733L555.2 717.5L554.2 711L550.8 701L545 694.8L535 691.8L526 692.2L519 695.2L515.2 699L512.2" +
+        " 704.5L509.2 719.5L510.2 737.5L514.2 749L519.5 754.8L528 758.2ZM260.5 738.2L207 738.2L206.8 713" +
+        "L260.5 712.8Z"
+
+private const val WORDMARK =
+    "M644.5 498.2L643.8 498L643.8 152.5L637.8 140.5L628.8 130L622.2 120.5L617.2 109L612.8 64.5L611.2 1" +
+        "L651.5 0.8L653.8 41L688.5 41.2L691.2 1L726.5 0.8L729.2 41L764 41.2L766.5 0.8L806.5 0.8L804.8 61" +
+        "L800.8 105L798.8 112L794.8 120.5L777.8 144L773.2 154.5L773.2 255.5L771.2 292.5L771.8 321L767.5 324.8" +
+        "L762.5 323.2L758 317.8L705 273.2L691 261.8L685.5 258.8L678.5 256.8L670 257.8L662 262.2L656.2 268.5" +
+        "L653.8 274.5L653.8 280L657.8 289L673.8 306.5L691.5 324.2L702.2 333.5L707.8 340L714.2 351.5L717.2 364" +
+        "L716.2 387L721.2 405.5L730.8 432.5L717.5 445.2L696.5 462.8L676 477.8ZM724 631.2L716 631.2L710.5" +
+        " 629.8L704.8 623.5L703.8 613L705.2 608L709 603.8L712 602.2L715.5 601.2L727 601.8L731.5 603.8L735.8" +
+        " 609.5L736.8 613.5L736.8 621L735.8 624.5L730 629.2ZM642.5 781.2L612.5 781.2L611.8 780.5L611.8 669" +
+        "L612.5 668.2L635 668.2L639.2 685.5L641 687.8L644.2 682.5L650 676.2L661.5 668.8L672.5 666.2L684 666.8" +
+        "L684.8 667.5L684.8 673.5L682.8 695.5L669.5 695.2L659 697.8L650 703.2L644.2 712.5L642.8 719.5ZM804.5" +
+        " 782.2L788.5 782.2L783.5 781.2L777 778.8L770.2 773.5L764.2 765.5L761.2 757L760.2 742L761.8 734.5" +
+        "L766.8 725L771.5 720.2L782 714.8L799 710.8L829 709.2L828.2 699L826.2 695L823.5 692.2L816 689.2L800" +
+        " 690.2L788 693.8L780 697.2L769.8 677L782 671.2L798.5 667.2L814.5 666.2L829 667.8L841 671.8L847.5" +
+        " 675.8L854.8 684L858.2 692L859.8 699.5L859.8 780L838.5 780.2L832 765.2L822.5 775.2L818 778.2L810.5" +
+        " 781.2ZM735.5 781.2L705.2 781L705.5 668.2L735.5 668.2L736.2 669L736.2 780.5ZM811.8 760L820 757.2" +
+        "L826.8 750.5L829.8 741.5L829.5 728.8L814 729.2L805.5 730.8L799.5 733.2L793.8 738.5L791.8 745L791.8" +
+        " 750L793.8 755.5L796.5 758.2L800 759.8Z"

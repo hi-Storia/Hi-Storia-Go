@@ -4,36 +4,41 @@ Hi-Storia Go può salvare l'intero progetto corrente in un unico file `nome-prog
 e importarlo su un altro smartphone Android, senza copiare a mano file o cartelle.
 
 Il codice si trova in `android/app/src/main/java/it/historia/player/data/project/`
-(`ProjectTransferManager` coordina il flusso; la UI è in `ProjectScreen` /
-`ProjectTransferViewModel`).
+(`ProjectTransferManager` coordina il flusso); la pagina è `CopyPage`, in
+`ui/screens/management/`, guidata da `ProjectTransferViewModel`.
 
 ## Procedura utente
 
 ### Esportare
 
-1. Apri l'area admin (tocchi ripetuti sul logo) → **Progetto**.
-2. In fondo alla schermata, sezione **Trasferimento progetto**, tocca **Esporta progetto**.
+1. Apri la gestione (cinque tocchi sul logo) → **Copia e ripristino**.
+2. Sotto **Copia su un altro telefono** tocca **Salva una copia**. Il tasto c'è quando la frase
+   dell'audioguida è completa.
 3. Scegli dove salvare il file (memoria del telefono, scheda SD, Drive, chiavetta USB…). Il nome
    proposto è ricavato dal nome del bene culturale, ad esempio `castello-di-santa-severa.historia.zip`.
-4. Al termine compare un messaggio con il numero di file audio e la dimensione esportata.
-   Se l'operazione fallisce (errore, spazio insufficiente) il file parziale viene eliminato,
-   quando il provider di archiviazione lo consente. Se annulli la scelta non viene creato nulla.
+4. Al termine la pagina dice con che nome è stata salvata la copia. Se l'operazione fallisce
+   (errore, spazio insufficiente) il file parziale viene eliminato, quando il provider di
+   archiviazione lo consente. Se annulli la scelta non viene creato nulla.
 
 ### Importare
 
 1. Copia il file `.historia.zip` sul secondo smartphone (cavo USB, Drive, Bluetooth, chiavetta…).
-2. Apri **Progetto** → **Importa progetto** e seleziona il file.
-3. L'app verifica l'archivio e mostra un riepilogo: nome, scuola, attivatori, tipologie e lingue
-   (con le serie disattivate), numero e dimensione dei file audio, versione dell'app di origine
+2. Se l'audioguida è ancora vuota, nella prima pagina tocca **Apri un progetto ricevuto** e scegli
+   il file: si apre subito. Altrimenti **Copia e ripristino** → **Scegli il file**.
+3. L'app verifica l'archivio e dice che cosa contiene: nome, quante narrazioni, lingue e attivatori,
    ed eventuali avvisi (per esempio un'associazione a un file che non esisteva già all'origine).
-4. Tocca **Sostituisci progetto** per confermare oppure **Annulla**. La conferma sostituisce
-   integralmente il progetto corrente, compresi gli audio caricati: se vuoi conservarlo,
-   esportalo prima.
+4. Tocca **Sostituisci** per confermare oppure **Annulla**. La conferma sostituisce integralmente
+   il progetto corrente, compresi gli audio caricati: se vuoi conservarlo, salvane prima una copia.
 5. Durante l'importazione la riproduzione viene fermata; al termine il player si ricarica con il
    nuovo progetto, subito utilizzabile.
 
 Non serve alcun permesso di accesso alla memoria: lettura e scrittura passano dallo Storage Access
 Framework (`CreateDocument` / `OpenDocument`).
+
+### Cominciare da capo
+
+**Copia e ripristino** → **Svuota l'audioguida** cancella, dopo una conferma, frase, impostazioni del
+progetto e audio caricati. Si torna alla prima pagina, vuota.
 
 ## Cosa contiene il progetto
 
@@ -42,6 +47,7 @@ Framework (`CreateDocument` / `OpenDocument`).
 | Nome bene culturale, scuola, numero attivatori | `ProjectSettingsStore` | `project.json` |
 | Tipologie (predefinite e personalizzate) con etichette | `ProjectSettingsStore` | `profiles` |
 | Lingue per tipologia (predefinite e aggiunte) con etichette | `ProjectSettingsStore` | `profiles[].customLanguages`, `languages` |
+| Tipologie e lingue scelte per la frase, in ordine | `ProjectSettingsStore` | `chosenProfiles`, `chosenLanguages` |
 | Serie attive e **disattivate** | `ProjectSettingsStore` | `series[].enabled` |
 | Associazioni segnale → traccia, nomi attivatori, volumi | `SignalMappingStore` | `series[].signals` |
 | Tracce standard nascoste dall'utente | `UserAudioStore` | `series[].hiddenDefaultTracks` |
@@ -106,6 +112,8 @@ file sono conservati, così le associazioni restano valide senza riscritture.
     { "id": "custom_profile_1", "label": "Bambini", "custom": true, "customLanguages": ["custom_lang_1", "it"] }
   ],
   "languages": { "it": "Italiano", "en": "English", "custom_lang_1": "Napoletano" },
+  "chosenProfiles": ["adult", "custom_profile_1"],
+  "chosenLanguages": ["it", "en", "custom_lang_1"],
   "series": [
     {
       "profileId": "adult", "language": "it", "enabled": true,
@@ -123,8 +131,14 @@ file sono conservati, così le associazioni restano valide senza riscritture.
 }
 ```
 
+Nell'app una tipologia si chiama "narrazione" e una serie "versione".
+
 Le lingue di una tipologia predefinita sono quelle del catalogo dell'app più `customLanguages`;
 quelle di una tipologia personalizzata sono solo `customLanguages`.
+
+`chosenProfiles` e `chosenLanguages` sono facoltativi. Mancano negli archivi creati prima della
+gestione a pagine, e allora la frase si ricava dalle serie attive; le versioni precedenti
+dell'app li ignorano, quindi le copie si aprono in entrambi i versi.
 
 ### Audio inclusi nell'APK
 
@@ -157,7 +171,7 @@ L'importazione legge l'archivio in streaming e rifiuta l'intero file al primo pr
   volumi 10–100, timeout idle 1–120 e esplorazione 1–30 minuti, volumi sottofondo 0–100…).
   Deve restare almeno una serie attiva.
 
-Errori riconosciuti e mostrati all'utente: archivio corrotto o troncato, manifest non valido,
+Errori riconosciuti e mostrati nella pagina: archivio corrotto o troncato, manifest non valido,
 versione dello schema più recente di quella supportata ("aggiorna Hi-Storia Go"), progetto non
 compatibile (configurazione o tipologia predefinita sconosciuta), file mancanti o alterati,
 percorsi non sicuri, limiti superati, spazio insufficiente.
@@ -167,11 +181,12 @@ percorsi non sicuri, limiti superati, spazio insufficiente.
 1. **Preparazione** (`prepareImport`): l'archivio viene validato ed estratto in
    `filesDir/project_transfer/staging/<id>`. Il progetto corrente non viene toccato; se l'utente
    annulla, o la validazione fallisce, l'area temporanea viene eliminata.
-2. **Applicazione** (`applyImport`, dopo la conferma):
+2. **Applicazione** (`applyImport`, dopo la conferma, in coda alle modifiche già in corso):
    1. si scrive un journal `project_transfer/import-journal.json` (fase `backup`);
    2. le chiavi di progetto di tutti gli store vengono salvate, tipizzate, in
       `project_transfer/backup/preferences.json`;
    3. la cartella audio del progetto viene spostata (rename atomico) in `project_transfer/backup/audio`;
+      se non c'era nessun audio la si crea vuota;
    4. journal in fase `apply`; i nuovi audio vengono spostati dall'area temporanea, le chiavi di
       progetto di ogni store vengono eliminate e riscritte con un `commit` sincrono;
    5. verifica dei file installati, journal `committed`, eliminazione di backup, journal e area
@@ -179,7 +194,9 @@ percorsi non sicuri, limiti superati, spazio insufficiente.
 3. **Rollback**: qualsiasi errore nei passi 2.2–2.5 ripristina subito cartella audio e preferenze
    dal backup. Se il processo viene terminato a metà, al successivo avvio (`App.onCreate`) il
    journal viene letto e il ripristino completato prima che il player legga i dati; vengono
-   rimosse anche le aree temporanee rimaste.
+   rimosse anche le aree temporanee rimaste. Anche il ripristino può essere interrotto e
+   ricominciare: se `backup/audio` non c'è più gli audio sono già tornati al loro posto e non si
+   toccano, e alla fine il journal si elimina prima del backup.
 
 Lo spostamento usa `rename` sullo stesso filesystem; se non è possibile, copia in una cartella
 `.partial`, la rinomina e solo dopo elimina l'origine, così un'interruzione non lascia mai una
@@ -222,6 +239,10 @@ rimosse) resta attivo, e le altre preferenze dell'app non vengono toccate.
   decompression bomb, limiti, spazio insufficiente, guasto in ogni fase dell'applicazione e
   processo terminato a metà: in tutti i casi il progetto esistente resta identico.
 - `ProjectArchiveFormatTest`: nomi file suggeriti e regole sui percorsi.
+- `ProjectEditorTest`: tutto quello che la gestione può cambiare nel progetto.
+
+In `ui/screens/project/`, `ProjectTransferViewModelTest`: niente cambia prima della conferma, il player
+è fermo durante la sostituzione, un file sbagliato non tocca il progetto.
 
 ```powershell
 cd android
@@ -230,20 +251,19 @@ cd android
 
 ## Verifica manuale su due smartphone
 
-1. **Telefono A**: configura un progetto con almeno due tipologie, una lingua aggiunta, una serie
-   disattivata, audio caricati su più attivatori (con nomi e volumi diversi), una traccia idle,
-   una di esplorazione, una di presentazione e una musica di sottofondo personalizzate.
-2. Esporta il progetto in una cartella condivisa (Download, Drive o chiavetta OTG) e controlla il
-   messaggio finale.
+1. **Telefono A**: configura un progetto con almeno due narrazioni, due lingue, una versione spenta,
+   audio caricati su più attivatori (con nomi e volumi diversi), un invito, un'introduzione
+   all'esplorazione, una presentazione e una musica di sottofondo personalizzati.
+2. Salva una copia in una cartella condivisa (Download, Drive o chiavetta OTG) e controlla che la
+   pagina ne dica il nome.
 3. Prova anche l'annullamento della scelta della destinazione (nessun file creato).
-4. **Telefono B**: configura un progetto diverso, poi importa l'archivio. Controlla che il
-   riepilogo riporti nome, tipologie, lingue (con la serie disattivata) e numero di file.
+4. **Telefono B**: configura un progetto diverso, poi apri la copia. Controlla che la pagina
+   riporti nome e numero di narrazioni, lingue e attivatori.
 5. Annulla una prima volta: il progetto di B deve restare invariato.
-6. Importa confermando: verifica nella schermata Progetto nomi, tipologie, lingue e serie attive;
-   nell'area Contenuti associazioni, nomi attivatori e volumi; in Smartphone timeout, idle,
-   esplorazione e sottofondo. Riattiva la serie disattivata e controlla che abbia i suoi audio.
-7. Con la scheda collegata via USB tocca gli attivatori di ogni serie, avvia presentazione ed
-   esplorazione e attendi l'idle: tutto deve suonare come sul telefono A. Verifica che durante
-   l'importazione la riproduzione in corso si sia fermata.
+6. Conferma con **Sostituisci**: verifica la frase; in Contenuti le versioni accese e spente, gli
+   audio, i nomi e i volumi degli attivatori; in Smartphone i minuti; in Musica brano e volumi.
+   Accendi la versione spenta e controlla che abbia i suoi audio.
+7. Con la scheda collegata via USB tocca gli attivatori di ogni versione, avvia presentazione ed
+   esplorazione e attendi l'invito: tutto deve suonare come sul telefono A.
 8. Prova un file non valido (uno ZIP qualsiasi, un `.historia.zip` troncato copiandone solo una
    parte): deve comparire un errore chiaro e il progetto corrente non deve cambiare.

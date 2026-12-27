@@ -12,8 +12,8 @@ object TrackResolver {
         if (fileName.isBlank()) return emptyList()
 
         return linkedSetOf(
-            buildGenericPath(fileName),
             buildPath(ctx.deviceId, ctx.profile, ctx.language, fileName),
+            buildGenericPath(fileName),
             buildPath(ctx.deviceId, PlaybackContext.DEFAULT_PROFILE, ctx.language, fileName),
             buildPath(
                 ctx.deviceId,

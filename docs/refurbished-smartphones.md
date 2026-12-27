@@ -8,17 +8,17 @@ One goal of Hi-Storia Go is to reuse older Android smartphones as dedicated audi
 - USB OTG / USB host support.
 - Stable battery or continuous power.
 - Working speaker, headphone output, USB audio or Bluetooth audio.
-- Screen large enough for the player home and admin area.
+- Screen large enough to read the visitor pages and use the management area.
 - Ability to disable aggressive battery optimization.
 
 ## Installation Checklist
 
-- Install the APK.
+- Install the app.
 - Open the app once without the board connected.
 - Connect the Arduino board through USB OTG.
 - Grant USB permission.
-- Import project audio from the admin area.
-- Set the project name, school name, profiles, languages and track count.
+- Complete the sentence on the first page (name and school, narrations, languages, number of activators), then choose the audio files. Or open a project saved on another phone.
+- Check the touch threshold in `Scheda elettronica`.
 - Test all activators.
 - Leave the phone running for at least one hour.
 
@@ -29,7 +29,8 @@ Recommended settings for fixed installations:
 - keep screen awake while charging, if available;
 - disable battery optimization for Hi-Storia Go;
 - disable automatic app cleanup;
-- disable lock screen or use kiosk mode where appropriate;
+- disable lock screen or use kiosk mode where appropriate: from Android 17 the system
+  [silences apps that are not on screen](https://developer.android.com/about/versions/17/changes/bg-audio);
 - fix media volume;
 - avoid notification sounds during playback.
 

@@ -2,11 +2,6 @@ package it.historia.player.data.project
 
 import android.content.Context
 import androidx.core.content.pm.PackageInfoCompat
-import it.historia.player.data.audio.UserAudioStore
-import it.historia.player.data.preferences.BackgroundMusicSettingsStore
-import it.historia.player.data.preferences.ExplorationSettingsStore
-import it.historia.player.data.preferences.IdleSettingsStore
-import it.historia.player.data.preferences.PresentationSettingsStore
 import it.historia.player.data.preferences.ProjectSettingsStore
 import it.historia.player.data.preferences.SignalMappingStore
 import it.historia.player.data.project.ProjectArchiveException.Reason
@@ -38,6 +33,9 @@ data class ProjectImportSummary(
     val profiles: List<ProfileSummary>,
     val seriesCount: Int,
     val enabledSeriesCount: Int,
+    /** Narrazioni e lingue della frase del progetto. */
+    val narrationCount: Int,
+    val languageCount: Int,
     val audioFileCount: Int,
     val totalAudioBytes: Long,
     val createdAt: String,
@@ -60,7 +58,10 @@ internal enum class ImportStage {
     PREFERENCES_BACKED_UP,
     AUDIO_BACKED_UP,
     AUDIO_INSTALLED,
-    PREFERENCES_WRITTEN
+    PREFERENCES_WRITTEN,
+
+    /** Durante un ripristino: gli audio di prima sono tornati, le impostazioni non ancora. */
+    AUDIO_RESTORED
 }
 
 /**
@@ -203,7 +204,14 @@ class ProjectTransferManager(
                 ProjectPreferencesBackup.encode(storage.preferenceSections(deviceId))
             )
             fault(ImportStage.PREFERENCES_BACKED_UP)
-            if (liveAudio.exists()) moveDirectory(liveAudio, File(backupDir, AUDIO_DIR))
+            // La cartella nella copia di sicurezza c'è sempre, anche vuota: se manca, gli audio sono
+            // già stati rimessi a posto.
+            val backupAudio = File(backupDir, AUDIO_DIR)
+            if (liveAudio.exists()) {
+                moveDirectory(liveAudio, backupAudio)
+            } else if (!backupAudio.mkdirs()) {
+                throw IOException("Impossibile preparare la copia di sicurezza degli audio.")
+            }
             fault(ImportStage.AUDIO_BACKED_UP)
 
             writeJournal(PHASE_APPLY, deviceId)
@@ -270,24 +278,25 @@ class ProjectTransferManager(
         }
     }
 
-    /** Ripristina il progetto dalla copia di sicurezza, secondo la fase registrata nel journal. */
+    /**
+     * Ripristina il progetto dalla copia di sicurezza, secondo la fase registrata nel journal. Può
+     * essere interrotto e ricominciare: gli audio già tornati al loro posto non si toccano più.
+     */
     private fun rollbackLocked() {
         val journal = readJournal() ?: return
-        val liveAudio = storage.projectAudioDir(journal.deviceId)
         val backupAudio = File(backupDir, AUDIO_DIR)
-        if (journal.phase == PHASE_APPLY || backupAudio.exists()) {
-            if (!liveAudio.deleteRecursively()) throw IOException("Impossibile rimuovere i file importati.")
-            if (backupAudio.exists()) moveDirectory(backupAudio, liveAudio)
-        }
-        if (journal.phase == PHASE_APPLY) {
-            val preferencesBackup = File(backupDir, PREFERENCES_BACKUP_FILE)
+        if (backupAudio.exists()) moveDirectory(backupAudio, storage.projectAudioDir(journal.deviceId))
+        fault(ImportStage.AUDIO_RESTORED)
+        val preferencesBackup = File(backupDir, PREFERENCES_BACKUP_FILE)
+        if (journal.phase == PHASE_APPLY && preferencesBackup.isFile) {
             ProjectPreferencesBackup.restore(
                 storage.preferenceSections(journal.deviceId),
                 preferencesBackup.readText()
             )
         }
-        backupDir.deleteRecursively()
+        // Il journal per primo: da solo, senza la copia di sicurezza, non saprebbe che cosa ripristinare.
         journalFile.delete()
+        backupDir.deleteRecursively()
     }
 
     private fun verifyInstalled(prepared: PreparedProjectImport, liveAudio: File) {
@@ -326,6 +335,9 @@ class ProjectTransferManager(
                 )
             }
         val generatorInfo = staged.manifest.generator
+        val active = snapshot.series.filter {
+            ProjectSettingsStore.seriesKey(it.profileId, it.language) in settings.enabledSeries
+        }
         return ProjectImportSummary(
             projectName = settings.culturalAssetName,
             schoolName = settings.schoolName,
@@ -333,6 +345,8 @@ class ProjectTransferManager(
             profiles = profiles,
             seriesCount = snapshot.series.size,
             enabledSeriesCount = settings.enabledSeries.size,
+            narrationCount = settings.chosenProfiles?.size ?: active.map { it.profileId }.distinct().size,
+            languageCount = settings.chosenLanguages?.size ?: active.map { it.language }.distinct().size,
             audioFileCount = staged.files.size,
             totalAudioBytes = staged.manifest.totalAudioBytes,
             createdAt = staged.manifest.createdAt,
@@ -433,7 +447,11 @@ class ProjectTransferManager(
     private fun writeTextAtomically(target: File, text: String) {
         target.parentFile?.mkdirs()
         val temporary = File(target.parentFile, "${target.name}.tmp")
-        temporary.writeText(text)
+        temporary.outputStream().use { stream ->
+            stream.write(text.toByteArray())
+            // Serve anche se il telefono si spegne di colpo.
+            stream.fd.sync()
+        }
         if (!temporary.renameTo(target)) {
             target.delete()
             if (!temporary.renameTo(target)) throw IOException("Impossibile scrivere ${target.name}.")
@@ -468,21 +486,12 @@ class ProjectTransferManager(
         private const val PHASE_COMMITTED = "committed"
         private const val MAX_WARNINGS = 20
 
-        fun create(context: Context): ProjectTransferManager {
+        fun create(
+            context: Context,
+            storage: ProjectStorage,
+            assetExists: (String) -> Boolean
+        ): ProjectTransferManager {
             val app = context.applicationContext
-            val assetExists: (String) -> Boolean = { path ->
-                runCatching { app.assets.open(path).use { }; true }.getOrDefault(false)
-            }
-            val storage = ProjectStorage(
-                userAudioStore = UserAudioStore(app),
-                projectSettingsStore = ProjectSettingsStore(app),
-                signalMappingStore = SignalMappingStore(app),
-                idleSettingsStore = IdleSettingsStore(app),
-                explorationSettingsStore = ExplorationSettingsStore(app),
-                presentationSettingsStore = PresentationSettingsStore(app),
-                backgroundMusicSettingsStore = BackgroundMusicSettingsStore(app),
-                assetExists = assetExists
-            )
             val generator = runCatching {
                 @Suppress("DEPRECATION")
                 val packageInfo = app.packageManager.getPackageInfo(app.packageName, 0)

@@ -11,28 +11,32 @@ This version is designed with two goals:
 
 ## Project Status
 
-**Alpha.**
+**1.0.0**, the first stable version.
 
-The core Android player, USB serial protocol, project editor, audio import, exploration mode, idle track, presentation track and admin diagnostics are implemented. The project is not yet beta because long-running hardware stability on Arduino UNO R4 touch sensing is still being tested.
+The Android player, USB serial protocol, guided project setup, audio import, exploration mode, invitation, presentation track and diagnostics are implemented and have been tried with a real board.
 
-Use this repository as a working public alpha, not as a final production release.
+Before leaving an installation unattended, test the exact phone, cable and board together for at least an hour: see [docs/refurbished-smartphones.md](docs/refurbished-smartphones.md).
 
 ## Download
 
-Signed APKs are published on [GitHub Releases](https://github.com/hi-Storia/Hi-Storia-Go/releases): open the page from the phone, download `HiStoriaGo-<version>.apk` and install it (Android 8.0+, no developer mode or USB debugging needed). Installation, update and release steps are in [docs/release.md](docs/release.md).
+Signed APKs are published on [GitHub Releases](https://github.com/hi-Storia/Hi-Storia-Go/releases): open the page from the phone, download `HiStoriaGo-<version>.apk` and install it (Android 8.0+, no developer mode or USB debugging needed). Installation, update and release steps are in [docs/release.md](docs/release.md). Publication on Google Play is being prepared: see [docs/google-play.md](docs/google-play.md).
+
+The app has no Internet permission and collects no data: see the [privacy policy](docs/privacy.md) (in Italian).
 
 ## Features
 
 - USB serial connection to an Arduino/hi-Storia tactile board.
-- Audio playback by activator signal (`T1`, `T2`, ...).
-- Project editor for cultural asset, school, profiles, languages and number of tracks.
-- Audio import from the phone for activator tracks.
-- Per-track custom labels and volume reduction.
-- Idle track (`track 0`) after inactivity.
-- Exploration / silent mode with intro audio and beep feedback.
-- Optional presentation track from the player home.
+- Audio playback by activator signal (`T1`, `T2`, ...), or by number on the screen when the model is not connected.
+- Guided first run: a new audio guide is empty and is described by completing one sentence (what it tells about, who it is for, in which languages, how many activators).
+- One or more narrations (adults, children, ...) in one or more languages. Visitors choose only when there is a choice, and only among versions with all their audio.
+- Visitor screens in Italian, English, Arabic, Spanish, French and German (English for other languages, Italian for dialects added by hand).
+- Audio import from the phone, one file or all the missing ones at once.
+- Per-activator names and volume reduction.
+- Invitation (idle track) after inactivity.
+- Exploration mode with intro audio and beep feedback.
+- Optional presentation track.
 - Optional background music with ducking under spoken tracks.
-- Admin area with board diagnostics and smartphone diagnostics.
+- Management area organised as settings pages, opened with five taps on the logo, with board and smartphone diagnostics. See [docs/android.md](docs/android.md).
 - Project export/import as a single `.historia.zip` archive to move a whole project (settings, mappings and audio) to another phone. See [docs/project-transfer.md](docs/project-transfer.md).
 - Designed for unattended or semi-attended use on reused Android phones.
 
@@ -49,7 +53,7 @@ Temporary material, experiments, build outputs and private test assets are inten
 ## Android Requirements
 
 - Android Studio with JDK 17.
-- Android SDK 35.
+- Android SDK 36.
 - Minimum Android API: 26.
 - USB host support on the target phone.
 
@@ -105,17 +109,19 @@ See [docs/protocol.md](docs/protocol.md).
 
 ## Default Content
 
-The app includes neutral default audio assets for first-run use:
+The app includes neutral default audio assets:
 
-- sample track;
-- idle track;
+- invitation (idle track);
 - exploration intro and beep;
-- background music.
+- background music;
+- a sample track, kept only because projects made with earlier versions refer to it: an activator that still points to it counts as missing its audio.
 
-Final installations should normally replace these with project-specific audio from the admin area.
+Final installations should normally replace these with project-specific audio from the management area.
 
 See [docs/assets.md](docs/assets.md) before publishing or adding new media files.
 
 ## License
 
 European Union Public Licence v1.2 (EUPL-1.2). See [LICENSE](LICENSE).
+
+Libraries, fonts and media keep their own licences: they are listed in [docs/assets.md](docs/assets.md) and, in the app, in `Informazioni`.

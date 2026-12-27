@@ -223,24 +223,15 @@ class ProjectTransferRoundTripTest {
         val context = fixture.ctx("custom_profile_1", "custom_lang_1")
         val prefix = "audio/${fixture.deviceId}/"
         val store = fixture.userAudioStore
+        ProjectAudioKind.SERIES_KINDS.forEach { kind ->
+            assertEquals(
+                "${store.directoryFor(context, kind)}/a.mp3",
+                prefix + ProjectAudioLocation.series(kind, "custom_profile_1", "custom_lang_1", "a.mp3")
+                    .projectRelativePath
+            )
+        }
         assertEquals(
-            store.idleRelativePathFor(context, "a.mp3"),
-            prefix + ProjectAudioLocation.series(ProjectAudioKind.IDLE, "custom_profile_1", "custom_lang_1", "a.mp3").projectRelativePath
-        )
-        assertEquals(
-            store.explorationRelativePathFor(context, "a.mp3"),
-            prefix + ProjectAudioLocation.series(ProjectAudioKind.EXPLORATION, "custom_profile_1", "custom_lang_1", "a.mp3").projectRelativePath
-        )
-        assertEquals(
-            store.presentationRelativePathFor(context, "a.mp3"),
-            prefix + ProjectAudioLocation.series(ProjectAudioKind.PRESENTATION, "custom_profile_1", "custom_lang_1", "a.mp3").projectRelativePath
-        )
-        assertEquals(
-            it.historia.player.data.audio.UserAudioStore.relativePathFor(context, "a.mp3"),
-            prefix + ProjectAudioLocation.series(ProjectAudioKind.TRACKS, "custom_profile_1", "custom_lang_1", "a.mp3").projectRelativePath
-        )
-        assertEquals(
-            store.backgroundRelativePathFor(fixture.deviceId, "a.mp3"),
+            "${store.backgroundDirectoryFor(fixture.deviceId)}/a.mp3",
             prefix + ProjectAudioLocation.background("a.mp3").projectRelativePath
         )
     }

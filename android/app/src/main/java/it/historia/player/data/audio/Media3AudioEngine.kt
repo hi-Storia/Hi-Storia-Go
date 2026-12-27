@@ -29,14 +29,14 @@ class Media3AudioEngine(context: Context) : AudioEngine {
     private var mainVolume = DEFAULT_MAIN_VOLUME
     private var onPlaybackEnded: (() -> Unit)? = null
 
-    override fun playAsset(assetPath: String) {
+    override fun playAsset(assetPath: String): Boolean {
         val mediaUri = resolveUri(assetPath)
         if (mediaUri == null) {
             Log.w(TAG, "Audio not found: $assetPath")
-            return
+            return false
         }
 
-        runCatching {
+        return runCatching {
             val exoPlayer = getOrCreatePlayer()
             val item = MediaItem.fromUri(mediaUri)
 
@@ -48,7 +48,7 @@ class Media3AudioEngine(context: Context) : AudioEngine {
             exoPlayer.playWhenReady = true
         }.onFailure { error ->
             Log.e(TAG, "Failed to play asset: $assetPath", error)
-        }
+        }.isSuccess
     }
 
     override fun setMainVolume(volume: Float) {
@@ -172,6 +172,7 @@ class Media3AudioEngine(context: Context) : AudioEngine {
 
                         override fun onPlayerError(error: PlaybackException) {
                             Log.e(TAG, "Player error", error)
+                            onPlaybackEnded?.invoke()
                         }
                     }
                 )

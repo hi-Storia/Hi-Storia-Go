@@ -213,6 +213,8 @@ object ProjectJsonCodec {
             .put("trackCount", settings.trackCount)
             .put("profiles", profiles)
             .put("languages", languages)
+            .putIfPresent("chosenProfiles", settings.chosenProfiles)
+            .putIfPresent("chosenLanguages", settings.chosenLanguages)
             .put("series", series)
             .put("idle", JSONObject().put("timeoutMinutes", snapshot.idle.timeoutMinutes))
             .put("exploration", JSONObject().put("timeoutMinutes", snapshot.exploration.timeoutMinutes))
@@ -308,6 +310,12 @@ object ProjectJsonCodec {
             languageLabels.putIfAbsent(languageId, ProjectSettingsStore.defaultLanguageLabel(languageId))
         }
 
+        // Frase del progetto: tipologie e lingue scelte, nell'ordine (assente negli archivi più vecchi).
+        val chosenProfiles = json.optIdList("chosenProfiles")
+        if (chosenProfiles.orEmpty().any { it !in profileLabels }) invalid("Tipologia scelta non prevista dal progetto.")
+        val chosenLanguages = json.optIdList("chosenLanguages")
+        if (chosenLanguages.orEmpty().any { it !in referencedLanguages }) invalid("Lingua scelta non prevista dal progetto.")
+
         // Serie.
         val seriesJson = json.reqArray("series")
         if (seriesJson.length() > expectedSeries.size) invalid("Il progetto contiene serie non previste.")
@@ -362,7 +370,9 @@ object ProjectJsonCodec {
                 languageLabels = languageLabels,
                 customProfiles = customProfiles,
                 customLanguagesByProfile = customLanguagesByProfile,
-                enabledSeries = enabledSeries
+                enabledSeries = enabledSeries,
+                chosenProfiles = chosenProfiles,
+                chosenLanguages = chosenLanguages
             ),
             idle = IdleSettings(timeoutMinutes = idleTimeout),
             exploration = ExplorationSettings(timeoutMinutes = explorationTimeout),
@@ -532,6 +542,14 @@ object ProjectJsonCodec {
             if (!values.add(value)) invalid("Valore duplicato in $key: $value.")
         }
         return values
+    }
+
+    private fun JSONObject.optIdList(key: String): List<String>? {
+        return if (!has(key) || isNull(key)) null else reqIdArray(key).toList()
+    }
+
+    private fun JSONObject.putIfPresent(key: String, values: List<String>?): JSONObject {
+        return if (values == null) this else put(key, JSONArray(values))
     }
 
     private fun JSONArray.reqObjectAt(index: Int): JSONObject {

@@ -3,6 +3,8 @@ package it.historia.player.data.preferences
 import android.content.Context
 import it.historia.player.domain.player.DeviceCatalog
 import it.historia.player.domain.player.DeviceDefinition
+import it.historia.player.domain.project.GuideNames
+import it.historia.player.domain.project.LanguageCatalog
 
 data class ProjectSettings(
     val culturalAssetName: String,
@@ -12,7 +14,15 @@ data class ProjectSettings(
     val languageLabels: Map<String, String>,
     val customProfiles: Set<String>,
     val customLanguagesByProfile: Map<String, Set<String>>,
-    val enabledSeries: Set<String>
+    val enabledSeries: Set<String>,
+    /** Falso finché nessuno ha scelto quanti attivatori ci sono: [trackCount] vale allora 1. */
+    val trackCountChosen: Boolean = true,
+    /**
+     * Tipologie e lingue scelte per la frase del progetto, nell'ordine in cui compaiono. Sono `null`
+     * nei progetti nati prima che la scelta fosse salvata: si ricavano allora dalle serie attive.
+     */
+    val chosenProfiles: List<String>? = null,
+    val chosenLanguages: List<String>? = null
 )
 
 class ProjectSettingsStore(context: Context) {
@@ -33,9 +43,12 @@ class ProjectSettingsStore(context: Context) {
                 .filter { it.isNotBlank() }
                 .toSet()
         }.filterValues { it.isNotEmpty() }
+        val chosenProfiles = loadList("$prefix.chosen_profiles")?.filter { it in profileIds }
+        val chosenLanguages = loadList("$prefix.chosen_languages")
         val languageIds = device.profiles
             .flatMap { it.languages }
             .plus(customLanguagesByProfile.values.flatten())
+            .plus(chosenLanguages.orEmpty())
             .distinct()
 
         val profileLabels = profileIds.associate { profileId ->
@@ -71,7 +84,10 @@ class ProjectSettingsStore(context: Context) {
             languageLabels = languageLabels,
             customProfiles = customProfiles,
             customLanguagesByProfile = customLanguagesByProfile,
-            enabledSeries = enabledSeries
+            enabledSeries = enabledSeries,
+            trackCountChosen = prefs.contains("$prefix.track_count"),
+            chosenProfiles = chosenProfiles,
+            chosenLanguages = chosenLanguages
         )
     }
 
@@ -97,9 +113,13 @@ class ProjectSettingsStore(context: Context) {
         val entries = linkedMapOf<String, Any?>(
             "$prefix.name" to settings.culturalAssetName,
             "$prefix.school" to settings.schoolName,
-            "$prefix.track_count" to settings.trackCount.coerceIn(MIN_TRACK_COUNT, MAX_TRACK_COUNT),
+            "$prefix.track_count" to settings.trackCount
+                .coerceIn(MIN_TRACK_COUNT, MAX_TRACK_COUNT)
+                .takeIf { settings.trackCountChosen },
             "$prefix.custom_profiles" to settings.customProfiles,
-            "$prefix.enabled_series" to settings.enabledSeries
+            "$prefix.enabled_series" to settings.enabledSeries,
+            "$prefix.chosen_profiles" to settings.chosenProfiles?.joinToString(LIST_SEPARATOR),
+            "$prefix.chosen_languages" to settings.chosenLanguages?.joinToString(LIST_SEPARATOR)
         )
         val profileIds = settings.profileLabels.keys + settings.customLanguagesByProfile.keys
         profileIds.forEach { profileId ->
@@ -115,31 +135,16 @@ class ProjectSettingsStore(context: Context) {
         return entries
     }
 
-    fun reset(device: DeviceDefinition) {
-        val current = load(device)
-        val prefix = keyPrefix(device.deviceId)
-        val profileIds = current.profileLabels.keys + current.customLanguagesByProfile.keys
-        val editor = prefs.edit()
-            .remove("$prefix.name")
-            .remove("$prefix.school")
-            .remove("$prefix.track_count")
-            .remove("$prefix.custom_profiles")
-            .remove("$prefix.enabled_series")
-
-        profileIds.forEach { profileId ->
-            editor
-                .remove("$prefix.profile.$profileId")
-                .remove("$prefix.profile_languages.$profileId")
-        }
-        current.languageLabels.keys.forEach { language ->
-            editor.remove("$prefix.language.$language")
-        }
-
-        editor.commit()
+    private fun loadList(key: String): List<String>? {
+        return prefs.getString(key, null)
+            ?.split(LIST_SEPARATOR)
+            ?.filter { it.isNotBlank() }
+            ?.distinct()
     }
 
     companion object {
         private const val PREFS_NAME = "historia_project_settings_prefs"
+        private const val LIST_SEPARATOR = ","
         const val MIN_TRACK_COUNT = 1
         const val MAX_TRACK_COUNT = 99
 
@@ -175,71 +180,11 @@ class ProjectSettingsStore(context: Context) {
             }
         }
 
+        /** Il testo che sta al posto della scuola finché nessuno la scrive. */
+        fun placeholderSchool(device: DeviceDefinition): String = defaultSchoolName(device.credit)
+
         fun defaultLanguageLabel(language: String): String {
-            return when (language) {
-                DeviceCatalog.LANGUAGE_IT -> "Italiano"
-                DeviceCatalog.LANGUAGE_EN -> "Inglese"
-                DeviceCatalog.LANGUAGE_ES -> "Spagnolo"
-                "fr" -> "Francese"
-                "de" -> "Tedesco"
-                "pt" -> "Portoghese"
-                "nl" -> "Olandese"
-                "ru" -> "Russo"
-                "uk" -> "Ucraino"
-                "pl" -> "Polacco"
-                "ro" -> "Rumeno"
-                "el" -> "Greco"
-                "tr" -> "Turco"
-                "ar" -> "Arabo"
-                "zh" -> "Cinese"
-                "ja" -> "Giapponese"
-                "ko" -> "Coreano"
-                "hi" -> "Hindi"
-                "bn" -> "Bengalese"
-                "ur" -> "Urdu"
-                "pa" -> "Punjabi"
-                "ps" -> "Pashto"
-                "sd" -> "Sindhi"
-                "ta" -> "Tamil"
-                "te" -> "Telugu"
-                "ml" -> "Malayalam"
-                "gu" -> "Gujarati"
-                "mr" -> "Marathi"
-                "fa" -> "Persiano"
-                "uz" -> "Uzbeco"
-                "tk" -> "Turkmeno"
-                "he" -> "Ebraico"
-                "sv" -> "Svedese"
-                "no" -> "Norvegese"
-                "da" -> "Danese"
-                "fi" -> "Finlandese"
-                "cs" -> "Ceco"
-                "sk" -> "Slovacco"
-                "sl" -> "Sloveno"
-                "hr" -> "Croato"
-                "sr" -> "Serbo"
-                "bg" -> "Bulgaro"
-                "hu" -> "Ungherese"
-                "ca" -> "Catalano"
-                "eu" -> "Basco"
-                "gl" -> "Galiziano"
-                "ga" -> "Irlandese"
-                "mt" -> "Maltese"
-                "et" -> "Estone"
-                "lv" -> "Lettone"
-                "lt" -> "Lituano"
-                "sq" -> "Albanese"
-                "mk" -> "Macedone"
-                "hy" -> "Armeno"
-                "ka" -> "Georgiano"
-                "vi" -> "Vietnamita"
-                "th" -> "Thailandese"
-                "id" -> "Indonesiano"
-                "ms" -> "Malese"
-                "sw" -> "Swahili"
-                "af" -> "Afrikaans"
-                else -> language.uppercase()
-            }
+            return LanguageCatalog.find(language)?.let { GuideNames.label(it.name) } ?: language.uppercase()
         }
 
         private fun defaultsFor(device: DeviceDefinition): ProjectSettings {

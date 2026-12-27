@@ -1,8 +1,11 @@
-# Distribuzione dell'APK
+# Distribuzione
 
-Hi-Storia Go viene distribuita come APK firmato, scaricabile dalla pagina
-[GitHub Releases](https://github.com/hi-Storia/Hi-Storia-Go/releases) e installabile su qualsiasi
-smartphone Android 8.0+ **senza modalità sviluppatore e senza debug USB**.
+Hi-Storia Go si distribuisce in due modi, dallo stesso codice e con la stessa firma:
+
+- come APK dalla pagina [GitHub Releases](https://github.com/hi-Storia/Hi-Storia-Go/releases),
+  installabile su qualsiasi smartphone Android 8.0+ **senza modalità sviluppatore e senza debug USB**:
+  è quello che spiega questa pagina;
+- su Google Play, con un account personale: vedi [google-play.md](google-play.md).
 
 ## Perché serve un APK release firmato
 
@@ -52,7 +55,9 @@ cd android
 .\gradlew.bat :app:assembleRelease "-Phistoria.requireReleaseSigning=true"
 ```
 
-Il risultato è `android/app/build/outputs/apk/release/app-release.apk`. Con
+Il risultato è `android/app/build/outputs/apk/release/app-release.apk`. Per Google Play serve invece
+l'app bundle: `:app:bundleRelease` al posto di `:app:assembleRelease`, e il risultato è
+`android/app/build/outputs/bundle/release/app-release.aab`. Con
 `-Phistoria.requireReleaseSigning=true` la build fallisce subito se la firma non è configurata,
 invece di produrre un APK non firmato. Per controllare la firma:
 
@@ -93,26 +98,28 @@ cifrati: il keystore non entra mai nel repository.
 3. Crea e pubblica il tag, che deve essere `v` + `versionName`:
 
    ```powershell
-   git tag -a v0.1.0-alpha -m "Hi-Storia Go 0.1.0-alpha"
+   git tag -a v1.0.0 -m "Hi-Storia Go 1.0.0"
    ```
 
    ```powershell
-   git push origin v0.1.0-alpha
+   git push origin v1.0.0
    ```
 
-4. Il workflow *Release APK*:
+4. Il workflow *Release*:
    - controlla che i secrets esistano e che il tag corrisponda a `versionName`;
    - esegue i test unitari;
-   - costruisce l'APK release firmato e cancella subito il keystore dal runner;
-   - verifica la firma con `apksigner`;
+   - costruisce l'APK e l'app bundle firmati e cancella subito il keystore dal runner;
+   - verifica che le firme siano valide e uguali;
+   - lascia fra gli artifact dell'esecuzione `HiStoriaGo-<versione>-google-play`, con l'`.aab` da
+     caricare a mano su Google Play: nella release non serve, perché non si installa;
    - crea la release con `HiStoriaGo-<versione>.apk`, il file `.sha256` e note con istruzioni di
      installazione, versionCode e impronte SHA-256 di APK e certificato.
 
    Le versioni con un suffisso (`-alpha`, `-beta`, `-rc1`) vengono pubblicate come *pre-release*.
 
-Da *Actions → Release APK → Run workflow* si può anche avviare il workflow a mano: costruisce e
-firma l'APK e lo allega all'esecuzione come artifact, **senza** creare una release (utile per una
-prova prima del tag).
+Da *Actions → Release → Run workflow* si può anche avviare il workflow a mano: costruisce e firma i
+due file e li allega all'esecuzione come artifact, **senza** creare una release (utile per una prova
+prima del tag).
 
 ## 5. Installazione sullo smartphone
 
@@ -134,10 +141,11 @@ Basta installare il nuovo APK sopra quello esistente: impostazioni, progetto e a
 Un'installazione debug è firmata con una chiave diversa, quindi Android rifiuta l'APK release
 ("app non installata" / conflitto con un pacchetto esistente). Procedura:
 
-1. nella vecchia app: *Progetto → Esporta progetto* (vedi `project-transfer.md`);
+1. nella vecchia app: *Copia e ripristino → Salva una copia* (vedi `project-transfer.md`), oppure
+   *Progetto → Esporta progetto* nelle versioni che hanno ancora l'area Admin;
 2. disinstalla l'app;
 3. installa l'APK release;
-4. *Progetto → Importa progetto*.
+4. nella prima pagina, *Apri un progetto ricevuto*.
 
 ### Verificare l'autenticità (facoltativo)
 
@@ -146,40 +154,33 @@ versioni. Si può confrontare con `apksigner verify --print-certs`, oppure confr
 del file scaricato con il `.sha256` allegato:
 
 ```powershell
-Get-FileHash .\HiStoriaGo-0.1.0-alpha.apk -Algorithm SHA256
+Get-FileHash .\HiStoriaGo-1.0.0.apk -Algorithm SHA256
 ```
 
-## Valutazione di GitHub Releases
+## GitHub Releases o Google Play
 
-**Vantaggi**
-- Una pagina pubblica con lo storico delle versioni, le note e il download diretto dell'APK, senza
-  costi e senza account per chi scarica.
-- Pubblicazione automatica e riproducibile da un tag; firma eseguita in CI con secrets cifrati e
-  protetti dall'environment `release`.
-- Il link `https://github.com/hi-Storia/Hi-Storia-Go/releases` può essere stampato come QR code
-  sulle installazioni o nei materiali per le scuole.
+| | GitHub Releases | Google Play |
+| --- | --- | --- |
+| Quando esce una versione | subito, dal tag | dopo la revisione di Google |
+| Installazione | scaricando l'APK, con gli avvisi di Play Protect da spiegare | come ogni altra app |
+| Aggiornamenti | a mano, su ogni smartphone | automatici |
+| Account Google sullo smartphone | non serve | serve |
 
-**Limiti**
-- Nessun aggiornamento automatico: ogni smartphone va aggiornato scaricando il nuovo APK (si può
-  usare un'app come Obtainium, che controlla le GitHub Releases, se in futuro servisse).
-- Le *pre-release* non compaiono in `…/releases/latest`: finché le versioni sono `-alpha` va
-  condiviso il link `…/releases`. Dalla prima versione stabile (senza suffisso) funzionerà anche
-  `https://github.com/hi-Storia/Hi-Storia-Go/releases/latest`.
-- Play Protect mostra avvisi per le app installate fuori dal Play Store; vanno spiegati agli utenti.
-
-**Alternative valutate**
-- *Google Play*: aggiornamenti automatici e nessun avviso, ma richiede un account sviluppatore,
-  AAB, revisione e una politica privacy; prematuro per una versione alpha.
-- *F-Droid*: adatto a un progetto EUPL, ma compila e firma l'app con le proprie chiavi e ha tempi
-  di inclusione lunghi; valutabile per una versione stabile.
-
-Per la fase attuale (alpha, installazioni gestite da scuole e musei) GitHub Releases è la scelta
-più semplice e adeguata.
+- Il link `https://github.com/hi-Storia/Hi-Storia-Go/releases/latest` porta sempre all'ultima versione
+  stabile: si può stampare come QR code sulle installazioni o nei materiali per le scuole. Le
+  *pre-release* si trovano solo in `…/releases`.
+- Uno smartphone può passare da un canale all'altro senza perdere niente solo se la firma è la stessa:
+  per questo a Google si dà una copia della chiave (vedi [google-play.md](google-play.md)).
+- *F-Droid* è un'altra strada adatta a un progetto EUPL, ma compila e firma l'app con chiavi proprie e ha
+  tempi di inclusione lunghi.
 
 ## Note sulla build release
 
-- `isMinifyEnabled = false`: R8 non è attivo. L'APK pesa circa 28 MB (circa 18 MB sono audio
-  standard in `assets/`). Attivare la minificazione ridurrebbe il codice ma richiede regole
-  ProGuard verificate su dispositivo per Media3 e usb-serial-for-android.
+- R8 toglie dalla release il codice inutilizzato: da oltre 20 MB a 3,5. Dal 15 febbraio 2027 Google Play
+  chiede di ottimizzare le app con più di 10 MB di codice. L'APK pesa circa 22 MB, di cui 18 sono gli
+  audio di serie in `assets/`.
+- Le regole sono in `android/app/proguard-rules.pro`. I nomi del codice restano leggibili. Media3 e
+  usb-serial-for-android portano le proprie regole: dopo aver aggiornato una libreria va provata la
+  **release**, non solo la versione debug, con una scheda collegata.
 - Firma APK Signature Scheme v2 (sufficiente con `minSdk` 26).
 - Il workflow usa JDK 17 come la CI; la build locale funziona anche con il JBR 21 di Android Studio.

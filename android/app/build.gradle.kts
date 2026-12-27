@@ -39,14 +39,14 @@ if (providers.gradleProperty("historia.requireReleaseSigning").orNull == "true")
 
 android {
     namespace = "it.historia.player"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "it.historia.go"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-alpha"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -68,7 +68,10 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = false
+            // R8 toglie codice e risorse che non servono: Google Play lo chiede alle app con più di
+            // 10 MB di codice, e senza saremmo al doppio.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -102,7 +105,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.4")

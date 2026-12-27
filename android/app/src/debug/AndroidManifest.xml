@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Solo nelle build di prova: fa finta che il modello sia collegato (vedi docs/android.md). -->
+        <receiver
+            android:name=".SimulatedBoardReceiver"
+            android:exported="true" />
+    </application>
+
+</manifest>

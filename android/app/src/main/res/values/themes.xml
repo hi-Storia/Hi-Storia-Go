@@ -1,0 +1,6 @@
+<resources>
+    <!-- L'app è tutta in Compose: qui c'è solo quello che si vede prima della prima schermata. -->
+    <style name="Theme.HiStoria" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/historia_petrol</item>
+    </style>
+</resources>
